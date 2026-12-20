@@ -18,7 +18,7 @@ $existing = Get-LocalUser -Name $UserName -ErrorAction SilentlyContinue
 if (-not $existing) {
     New-LocalUser -Name $UserName `
         -FullName $FullName `
-        -Description "Yalnızca Google Chrome çalıştırabilen izole hesap" `
+        -Description "Sadece Google Chrome izole hesabı" `
         -NoPassword `
         -PasswordNeverExpires `
         -UserMayNotChangePassword | Out-Null

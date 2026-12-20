@@ -59,8 +59,8 @@ $installRoot = '{installRoot}'
 $dataDir = '{dataDir}'
 
 # 1. NTFS ACL protection (Standard Users cannot modify binaries or ProgramData state)
-icacls ""$installRoot"" /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
-icacls ""$dataDir"" /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+icacls ""$installRoot"" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+icacls ""$dataDir"" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 
 # 2. Create or update LocalSystem Windows Service
 if (Get-Service -Name $svcName -ErrorAction SilentlyContinue) {{

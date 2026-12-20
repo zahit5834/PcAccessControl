@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $user = '{userName}'
 $existing = Get-LocalUser -Name $user -ErrorAction SilentlyContinue
 if (-not $existing) {{
-    New-LocalUser -Name $user -FullName 'Tarayıcı Kullanıcısı' -Description 'Yalnızca Google Chrome çalıştırabilen izole hesap' -NoPassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+    New-LocalUser -Name $user -FullName 'Tarayıcı Kullanıcısı' -Description 'Sadece Google Chrome izole hesabı' -NoPassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
     Write-Host ""Created local user $user""
 }} else {{
     Set-LocalUser -Name $user -PasswordNeverExpires $true -UserMayNotChangePassword $true

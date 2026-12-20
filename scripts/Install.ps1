@@ -58,8 +58,8 @@ Write-Host "=== [3/5] BrowserUser ve Chrome-only izolasyonu uygulanıyor ===" -F
 & (Join-Path $PSScriptRoot "LockdownChromeOnly.ps1") -UserName $BrowserUser -KioskShell:$KioskShell
 
 Write-Host "=== [4/5] ACL, Windows Servisi ve Watchdog kuruluyor ===" -ForegroundColor Cyan
-icacls $InstallDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" "Users:(OI)(CI)RX" | Out-Null
-icacls $DataDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
+icacls $InstallDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
+icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
 $svcName = "PcAccessControlService"
 if (Get-Service -Name $svcName -ErrorAction SilentlyContinue) {
