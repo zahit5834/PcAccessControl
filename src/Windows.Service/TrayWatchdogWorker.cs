@@ -30,12 +30,23 @@ public sealed class TimerAndWatchdogWorker : BackgroundService
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            await _stateManager.OnTickAsync(stoppingToken);
-
-            _watchdogCounter++;
-            if (_watchdogCounter % 5 == 0)
+            try
             {
-                CheckTrayAppWatchdog();
+                await _stateManager.OnTickAsync(stoppingToken);
+
+                _watchdogCounter++;
+                if (_watchdogCounter % 5 == 0)
+                {
+                    CheckTrayAppWatchdog();
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Timer/Watchdog tick error; continuing.");
             }
         }
     }

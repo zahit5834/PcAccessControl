@@ -433,6 +433,12 @@ public sealed class ControlOrchestrator
             pc.CurrentState = SessionState.UnlimitedMode;
             pc.GraceSecondsRemaining = null;
         }
+        else if (!request.Enabled && pc.IsOnline && pc.CurrentState == SessionState.UnlimitedMode)
+        {
+            pc.CurrentState = pc.RemainingSeconds > 0
+                ? SessionState.ActiveApproved
+                : SessionState.PendingApproval;
+        }
 
         await _db.SaveChangesAsync(ct);
 
@@ -464,7 +470,7 @@ public sealed class ControlOrchestrator
         }
 
         pc.RemainingSeconds = Math.Max(0, pc.RemainingSeconds + request.DeltaMinutes * 60);
-        if (pc.RemainingSeconds > 0 && pc.CurrentState == SessionState.ShuttingDown)
+        if (pc.RemainingSeconds > 0 && !pc.UnlimitedMode && pc.CurrentState != SessionState.BrowserOnly)
         {
             pc.CurrentState = SessionState.ActiveApproved;
             pc.GraceSecondsRemaining = null;

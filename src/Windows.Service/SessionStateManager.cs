@@ -180,9 +180,12 @@ public sealed class SessionStateManager
                 _currentState = SessionState.UnlimitedMode;
                 _graceSecondsRemaining = null;
             }
-            else if (_currentState == SessionState.ActiveApproved && _remainingSeconds > 0)
+            else if (!_unlimitedMode && _remainingSeconds > 0 &&
+                     _currentState != SessionState.Denied &&
+                     _currentState != SessionState.Locked)
             {
-                // Already approved in this active quota
+                // Resume active countdown whenever remaining approved quota exists
+                _currentState = SessionState.ActiveApproved;
                 _graceSecondsRemaining = null;
             }
             else if (!_isBackendConnected && !EvaluateLocalScheduleFallback())
@@ -410,10 +413,11 @@ public sealed class SessionStateManager
         lock (_lock)
         {
             _remainingSeconds = Math.Max(0, _remainingSeconds + cmd.DeltaMinutes * 60);
-            if (_remainingSeconds > 0 && _currentState == SessionState.ShuttingDown)
+            if (_remainingSeconds > 0 && !_unlimitedMode && _currentState != SessionState.BrowserOnly)
             {
                 _currentState = SessionState.ActiveApproved;
                 _graceSecondsRemaining = null;
+                _deniedAtUtc = null;
             }
             ResetWarningFlagsLocked();
             PersistRemainingLocked();
@@ -434,8 +438,15 @@ public sealed class SessionStateManager
     {
         ToastPayload toast;
         bool shouldReevaluate = false;
+        var live = WtsInterop.GetActiveInteractiveSession();
         lock (_lock)
         {
+            if (live is not null)
+            {
+                _activeSessionId = live.SessionId;
+                _activeUser = live.UserName;
+            }
+
             _unlimitedMode = cmd.Enabled;
             _store.Update(s =>
             {
@@ -461,22 +472,35 @@ public sealed class SessionStateManager
                     $"{cmd.ChangedByAdminName} normal kontrol kurallarını yeniden etkinleştirdi.",
                     false,
                     "unlimited-off");
-                if (_activeSessionId != 0 &&
-                    !string.IsNullOrWhiteSpace(_activeUser) &&
-                    !_activeUser.Equals(_options.BrowserUserName, StringComparison.OrdinalIgnoreCase))
+
+                if (_activeSessionId != 0 && !string.IsNullOrWhiteSpace(_activeUser))
                 {
-                    shouldReevaluate = true;
+                    if (_activeUser.Equals(_options.BrowserUserName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _currentState = SessionState.BrowserOnly;
+                    }
+                    else if (_remainingSeconds > 0)
+                    {
+                        _currentState = SessionState.ActiveApproved;
+                        _graceSecondsRemaining = null;
+                        _deniedAtUtc = null;
+                    }
+                    else
+                    {
+                        shouldReevaluate = true;
+                    }
+                }
+                else
+                {
+                    _currentState = SessionState.Idle;
+                    _graceSecondsRemaining = null;
                 }
             }
         }
 
-        if (shouldReevaluate)
+        if (shouldReevaluate && live is not null)
         {
-            var active = WtsInterop.GetActiveInteractiveSession();
-            if (active is not null)
-            {
-                HandleUserSessionActive(active.SessionId, active.UserName);
-            }
+            HandleUserSessionActive(live.SessionId, live.UserName);
         }
 
         await BroadcastTrayStateAsync();

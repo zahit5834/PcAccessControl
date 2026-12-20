@@ -10,6 +10,10 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 var dataDir = builder.Configuration["PcAccessService:DataDirectory"] ?? @"C:\ProgramData\PcAccessControl";
 builder.Logging.AddProvider(new FileLoggerProvider(dataDir));
 
+builder.Services.Configure<HostOptions>(opts =>
+{
+    opts.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
+});
 builder.Services.Configure<ServiceOptions>(builder.Configuration.GetSection(ServiceOptions.SectionName));
 builder.Services.AddSingleton<LocalStateStore>();
 builder.Services.AddSingleton<SessionStateManager>();

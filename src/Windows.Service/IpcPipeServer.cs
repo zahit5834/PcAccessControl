@@ -12,22 +12,26 @@ public sealed class IpcPipeServer : BackgroundService
 {
     private sealed class PipeClient : IDisposable
     {
+        private int _disposed;
         public Guid Id { get; } = Guid.NewGuid();
         public NamedPipeServerStream Pipe { get; }
-        public StreamWriter Writer { get; }
         public SemaphoreSlim WriteLock { get; } = new(1, 1);
+        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
         public PipeClient(NamedPipeServerStream pipe)
         {
             Pipe = pipe;
-            Writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         }
 
         public void Dispose()
         {
-            WriteLock.Dispose();
-            Writer.Dispose();
-            Pipe.Dispose();
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try { Pipe.Dispose(); } catch { }
+            try { WriteLock.Dispose(); } catch { }
         }
     }
 
@@ -61,14 +65,14 @@ public sealed class IpcPipeServer : BackgroundService
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                pipe?.Dispose();
+                try { pipe?.Dispose(); } catch { }
                 break;
             }
             catch (Exception ex)
             {
-                pipe?.Dispose();
+                try { pipe?.Dispose(); } catch { }
                 _logger.LogWarning(ex, "IPC pipe listener error; retrying.");
-                await Task.Delay(500, stoppingToken);
+                try { await Task.Delay(500, stoppingToken); } catch (OperationCanceledException) { break; }
             }
         }
 
@@ -88,7 +92,7 @@ public sealed class IpcPipeServer : BackgroundService
             await SendToClientAsync(client, IpcMessageTypes.TrayState, _stateManager.GetCurrentTrayPayload(), ct);
 
             using var reader = new StreamReader(client.Pipe, Encoding.UTF8, leaveOpen: true);
-            while (client.Pipe.IsConnected && !ct.IsCancellationRequested)
+            while (client.Pipe.IsConnected && !ct.IsCancellationRequested && !client.IsDisposed)
             {
                 var line = await reader.ReadLineAsync(ct);
                 if (line is null)
@@ -159,12 +163,12 @@ public sealed class IpcPipeServer : BackgroundService
         }
 
         var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
-        var json = JsonSerializer.Serialize(env);
+        var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(env) + "\n");
 
         foreach (var kv in _clients)
         {
             var client = kv.Value;
-            if (!client.Pipe.IsConnected)
+            if (client.IsDisposed || !client.Pipe.IsConnected)
             {
                 if (_clients.TryRemove(kv.Key, out var dead))
                 {
@@ -173,34 +177,43 @@ public sealed class IpcPipeServer : BackgroundService
                 continue;
             }
 
-            await WriteSerializedToClientAsync(client, json, type, ct);
+            await WriteSerializedToClientAsync(client, jsonBytes, type, ct);
         }
     }
 
     private async Task SendToClientAsync<T>(PipeClient client, string type, T payload, CancellationToken ct)
     {
         var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
-        var json = JsonSerializer.Serialize(env);
-        await WriteSerializedToClientAsync(client, json, type, ct);
+        var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(env) + "\n");
+        await WriteSerializedToClientAsync(client, jsonBytes, type, ct);
     }
 
-    private async Task WriteSerializedToClientAsync(PipeClient client, string json, string type, CancellationToken ct)
+    private async Task WriteSerializedToClientAsync(PipeClient client, byte[] jsonBytes, string type, CancellationToken ct)
     {
+        if (client.IsDisposed)
+        {
+            return;
+        }
+
+        var lockAcquired = false;
         try
         {
             await client.WriteLock.WaitAsync(ct);
-            try
+            lockAcquired = true;
+
+            if (client.IsDisposed || !client.Pipe.IsConnected)
             {
-                if (!client.Pipe.IsConnected)
-                {
-                    return;
-                }
-                await client.Writer.WriteLineAsync(json.AsMemory(), ct);
+                return;
             }
-            finally
-            {
-                client.WriteLock.Release();
-            }
+
+            await client.Pipe.WriteAsync(jsonBytes, ct);
+            await client.Pipe.FlushAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
         }
         catch (Exception ex)
         {
@@ -208,6 +221,13 @@ public sealed class IpcPipeServer : BackgroundService
             if (_clients.TryRemove(client.Id, out var dead))
             {
                 dead.Dispose();
+            }
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                try { client.WriteLock.Release(); } catch (ObjectDisposedException) { }
             }
         }
     }
