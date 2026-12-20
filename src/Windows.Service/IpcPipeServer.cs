@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -9,10 +10,30 @@ namespace PcAccessControl.WindowsService;
 
 public sealed class IpcPipeServer : BackgroundService
 {
+    private sealed class PipeClient : IDisposable
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public NamedPipeServerStream Pipe { get; }
+        public StreamWriter Writer { get; }
+        public SemaphoreSlim WriteLock { get; } = new(1, 1);
+
+        public PipeClient(NamedPipeServerStream pipe)
+        {
+            Pipe = pipe;
+            Writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        }
+
+        public void Dispose()
+        {
+            WriteLock.Dispose();
+            Writer.Dispose();
+            Pipe.Dispose();
+        }
+    }
+
     private readonly SessionStateManager _stateManager;
     private readonly ILogger<IpcPipeServer> _logger;
-    private readonly object _clientLock = new();
-    private StreamWriter? _activeWriter;
+    private readonly ConcurrentDictionary<Guid, PipeClient> _clients = new();
 
     public IpcPipeServer(SessionStateManager stateManager, ILogger<IpcPipeServer> logger)
     {
@@ -31,50 +52,69 @@ public sealed class IpcPipeServer : BackgroundService
                 pipe = CreateSecurePipe();
                 await pipe.WaitForConnectionAsync(stoppingToken);
 
-                var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-                lock (_clientLock)
-                {
-                    _activeWriter = writer;
-                }
+                var client = new PipeClient(pipe);
+                pipe = null; // Ownership transferred to PipeClient
+                _clients[client.Id] = client;
 
-                await SendStateAsync(_stateManager.GetCurrentTrayPayload(), stoppingToken);
-
-                using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
-                while (pipe.IsConnected && !stoppingToken.IsCancellationRequested)
-                {
-                    var line = await reader.ReadLineAsync(stoppingToken);
-                    if (line is null)
-                    {
-                        break;
-                    }
-
-                    await HandleClientLineAsync(line, stoppingToken);
-                }
+                _ = HandleClientAsync(client, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
+                pipe?.Dispose();
                 break;
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "IPC pipe client loop error; restarting listener.");
+                pipe?.Dispose();
+                _logger.LogWarning(ex, "IPC pipe listener error; retrying.");
                 await Task.Delay(500, stoppingToken);
             }
-            finally
+        }
+
+        foreach (var kv in _clients)
+        {
+            if (_clients.TryRemove(kv.Key, out var client))
             {
-                lock (_clientLock)
-                {
-                    _activeWriter = null;
-                }
-                if (pipe is not null)
-                {
-                    await pipe.DisposeAsync();
-                }
+                client.Dispose();
             }
         }
     }
 
-    private async Task HandleClientLineAsync(string line, CancellationToken ct)
+    private async Task HandleClientAsync(PipeClient client, CancellationToken ct)
+    {
+        try
+        {
+            await SendToClientAsync(client, IpcMessageTypes.TrayState, _stateManager.GetCurrentTrayPayload(), ct);
+
+            using var reader = new StreamReader(client.Pipe, Encoding.UTF8, leaveOpen: true);
+            while (client.Pipe.IsConnected && !ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                if (line is null)
+                {
+                    break;
+                }
+
+                await HandleClientLineAsync(client, line, ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "IPC pipe client {ClientId} disconnected with error.", client.Id);
+        }
+        finally
+        {
+            if (_clients.TryRemove(client.Id, out var removed))
+            {
+                removed.Dispose();
+            }
+        }
+    }
+
+    private async Task HandleClientLineAsync(PipeClient client, string line, CancellationToken ct)
     {
         var envelope = JsonSerializer.Deserialize<IpcEnvelope>(line);
         if (envelope is null) return;
@@ -82,7 +122,7 @@ public sealed class IpcPipeServer : BackgroundService
         switch (envelope.Type)
         {
             case IpcMessageTypes.TrayHello:
-                await SendStateAsync(_stateManager.GetCurrentTrayPayload(), ct);
+                await SendToClientAsync(client, IpcMessageTypes.TrayState, _stateManager.GetCurrentTrayPayload(), ct);
                 break;
 
             case IpcMessageTypes.TrayTimeExtension:
@@ -103,38 +143,70 @@ public sealed class IpcPipeServer : BackgroundService
         }
     }
 
-    public async Task SendStateAsync(TrayStatePayload payload, CancellationToken ct = default)
-    {
-        await SendEnvelopeAsync(IpcMessageTypes.TrayState, payload, ct);
-    }
+    public Task SendStateAsync(TrayStatePayload payload, CancellationToken ct = default)
+        => BroadcastEnvelopeAsync(IpcMessageTypes.TrayState, payload, ct);
 
-    public async Task SendToastAsync(ToastPayload payload, CancellationToken ct = default)
-    {
-        await SendEnvelopeAsync(IpcMessageTypes.Toast, payload, ct);
-    }
+    public Task SendToastAsync(ToastPayload payload, CancellationToken ct = default)
+        => BroadcastEnvelopeAsync(IpcMessageTypes.Toast, payload, ct);
 
-    private async Task SendEnvelopeAsync<T>(string type, T payload, CancellationToken ct)
+    private async Task BroadcastEnvelopeAsync<T>(string type, T payload, CancellationToken ct)
     {
-        StreamWriter? writer;
-        lock (_clientLock)
-        {
-            writer = _activeWriter;
-        }
-
-        if (writer is null)
+        if (_clients.IsEmpty)
         {
             return;
         }
 
+        var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
+        var json = JsonSerializer.Serialize(env);
+
+        foreach (var kv in _clients)
+        {
+            var client = kv.Value;
+            if (!client.Pipe.IsConnected)
+            {
+                if (_clients.TryRemove(kv.Key, out var dead))
+                {
+                    dead.Dispose();
+                }
+                continue;
+            }
+
+            await WriteSerializedToClientAsync(client, json, type, ct);
+        }
+    }
+
+    private async Task SendToClientAsync<T>(PipeClient client, string type, T payload, CancellationToken ct)
+    {
+        var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
+        var json = JsonSerializer.Serialize(env);
+        await WriteSerializedToClientAsync(client, json, type, ct);
+    }
+
+    private async Task WriteSerializedToClientAsync(PipeClient client, string json, string type, CancellationToken ct)
+    {
         try
         {
-            var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
-            var json = JsonSerializer.Serialize(env);
-            await writer.WriteLineAsync(json.AsMemory(), ct);
+            await client.WriteLock.WaitAsync(ct);
+            try
+            {
+                if (!client.Pipe.IsConnected)
+                {
+                    return;
+                }
+                await client.Writer.WriteLineAsync(json.AsMemory(), ct);
+            }
+            finally
+            {
+                client.WriteLock.Release();
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Failed to write IPC message {Type}", type);
+            _logger.LogDebug(ex, "Failed to write IPC message {Type} to client {ClientId}", type, client.Id);
+            if (_clients.TryRemove(client.Id, out var dead))
+            {
+                dead.Dispose();
+            }
         }
     }
 
@@ -142,8 +214,12 @@ public sealed class IpcPipeServer : BackgroundService
     {
         if (!OperatingSystem.IsWindows())
         {
-            return new NamedPipeServerStream(IpcConstants.PipeName, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            return new NamedPipeServerStream(
+                IpcConstants.PipeName,
+                PipeDirection.InOut,
+                NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
         }
 
         var ps = new PipeSecurity();
@@ -157,13 +233,17 @@ public sealed class IpcPipeServer : BackgroundService
             AccessControlType.Allow));
         ps.AddAccessRule(new PipeAccessRule(
             new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
-            PipeAccessRights.ReadWrite,
+            PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+            AccessControlType.Allow));
+        ps.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+            PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
             AccessControlType.Allow));
 
         return NamedPipeServerStreamAcl.Create(
             IpcConstants.PipeName,
             PipeDirection.InOut,
-            1,
+            NamedPipeServerStream.MaxAllowedServerInstances,
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous,
             0,

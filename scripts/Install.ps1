@@ -26,6 +26,12 @@ $serviceOut = Join-Path $InstallDir "Service"
 $trayOut = Join-Path $InstallDir "TrayApp"
 
 Write-Host "=== [1/5] Windows.Service & Windows.TrayApp derleniyor ===" -ForegroundColor Cyan
+if (Get-Service -Name "PcAccessControlService" -ErrorAction SilentlyContinue) {
+    Stop-Service -Name "PcAccessControlService" -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+}
+Get-Process -Name "PcAccessControl.TrayApp" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
 dotnet publish (Join-Path $repoRoot "src\Windows.Service\Windows.Service.csproj") -c Release -r win-x64 --self-contained false -o $serviceOut
 dotnet publish (Join-Path $repoRoot "src\Windows.TrayApp\Windows.TrayApp.csproj") -c Release -r win-x64 --self-contained false -o $trayOut
 
@@ -85,4 +91,8 @@ Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Na
 
 Write-Host "=== [5/5] Servis başlatılıyor ===" -ForegroundColor Cyan
 Start-Service -Name $svcName
+Start-Sleep -Seconds 1
+if (-not (Get-Process -Name "PcAccessControl.TrayApp" -ErrorAction SilentlyContinue) -and (Test-Path $trayExe)) {
+    Start-Process -FilePath $trayExe
+}
 Write-Host "[TAMAMLANDI] Kurulum başarıyla bitti." -ForegroundColor Green

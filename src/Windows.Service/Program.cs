@@ -1,7 +1,11 @@
 using Microsoft.Extensions.Hosting.WindowsServices;
 using PcAccessControl.WindowsService;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
 
 builder.Services.Configure<ServiceOptions>(builder.Configuration.GetSection(ServiceOptions.SectionName));
 builder.Services.AddSingleton<LocalStateStore>();

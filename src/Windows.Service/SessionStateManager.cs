@@ -26,6 +26,7 @@ public sealed class SessionStateManager
     private int? _graceSecondsRemaining;
     private bool _unlimitedMode;
     private bool _isBackendConnected;
+    private bool _pendingApprovalSentToBackend;
     private string _lockTitle = "Oturum Kilidi";
     private string _lockMessage = "Yönetici onayı bekleniyor...";
     private DateTimeOffset? _deniedAtUtc;
@@ -71,11 +72,28 @@ public sealed class SessionStateManager
 
     public void SetBackendConnected(bool connected)
     {
+        string? resendUser = null;
         lock (_lock)
         {
             _isBackendConnected = connected;
+            if (!connected)
+            {
+                _pendingApprovalSentToBackend = false;
+            }
+            else if (_currentState == SessionState.PendingApproval &&
+                     !_pendingApprovalSentToBackend &&
+                     !string.IsNullOrWhiteSpace(_activeUser))
+            {
+                _pendingApprovalSentToBackend = true;
+                resendUser = _activeUser;
+            }
         }
         _ = BroadcastTrayStateAsync();
+
+        if (resendUser is not null && _requestLoginApproval is not null)
+        {
+            _ = _requestLoginApproval(new LoginApprovalRequestDto(_options.PcId, resendUser, "Windows oturumu açıldı"));
+        }
     }
 
     public void InitializeFromCurrentSession()
@@ -179,7 +197,8 @@ public sealed class SessionStateManager
                 _currentState = SessionState.PendingApproval;
                 _lockTitle = "Oturum Açma Onayı Bekleniyor";
                 _lockMessage = "Ebeveyn / yönetici telefonundan onay bekleniyor. Onay verildiğinde ekran otomatik açılacaktır.";
-                shouldRequestLoginApproval = true;
+                _pendingApprovalSentToBackend = _isBackendConnected;
+                shouldRequestLoginApproval = _isBackendConnected;
             }
         }
 

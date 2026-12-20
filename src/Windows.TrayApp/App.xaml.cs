@@ -12,6 +12,7 @@ public partial class App : System.Windows.Application
     private StatusWindow? _statusWindow;
     private RequestTimeWindow? _requestWindow;
     private LockOverlayWindow? _lockOverlay;
+    private TrayStatePayload? _latestState;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -27,10 +28,12 @@ public partial class App : System.Windows.Application
         _pipeClient = new IpcPipeClient();
         _trayIcon = new TrayIconManager();
 
-        _requestWindow = new RequestTimeWindow(async (mins, note) =>
-        {
-            await _pipeClient.SendAsync(IpcMessageTypes.TrayTimeExtension, new TrayTimeExtensionPayload(mins, note));
-        });
+        _requestWindow = new RequestTimeWindow(
+            async (mins, note) =>
+            {
+                await _pipeClient.SendAsync(IpcMessageTypes.TrayTimeExtension, new TrayTimeExtensionPayload(mins, note));
+            },
+            () => _pipeClient.IsConnected);
 
         _statusWindow = new StatusWindow(() =>
         {
@@ -44,6 +47,14 @@ public partial class App : System.Windows.Application
 
         _trayIcon.ShowStatusRequested += () => Dispatcher.Invoke(() =>
         {
+            if (_latestState is not null && _pipeClient.IsConnected)
+            {
+                _statusWindow.UpdateState(_latestState);
+            }
+            else
+            {
+                _statusWindow.SetServiceDisconnected();
+            }
             _statusWindow.Show();
             _statusWindow.Activate();
         });
@@ -54,8 +65,17 @@ public partial class App : System.Windows.Application
             _requestWindow.Activate();
         });
 
+        _pipeClient.ConnectionChanged += connected => Dispatcher.Invoke(() =>
+        {
+            if (!connected)
+            {
+                _statusWindow.SetServiceDisconnected();
+            }
+        });
+
         _pipeClient.StateReceived += state => Dispatcher.Invoke(() =>
         {
+            _latestState = state;
             _trayIcon.UpdateTooltip(state);
             _statusWindow.UpdateState(state);
             _lockOverlay.UpdateAndSyncVisibility(state);

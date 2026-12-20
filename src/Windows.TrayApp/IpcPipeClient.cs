@@ -15,6 +15,7 @@ public sealed class IpcPipeClient : IDisposable
     public event Action<TrayStatePayload>? StateReceived;
     public event Action<ToastPayload>? ToastReceived;
     public event Action<bool>? ConnectionChanged;
+    public bool IsConnected { get; private set; }
 
     public void Start()
     {
@@ -36,6 +37,7 @@ public sealed class IpcPipeClient : IDisposable
                 {
                     _writer = writer;
                 }
+                IsConnected = true;
                 ConnectionChanged?.Invoke(true);
 
                 await SendAsync(IpcMessageTypes.TrayHello, new TrayHelloPayload(0, Environment.UserName), ct);
@@ -67,6 +69,7 @@ public sealed class IpcPipeClient : IDisposable
             }
             catch
             {
+                IsConnected = false;
                 ConnectionChanged?.Invoke(false);
                 await Task.Delay(1500, ct).ContinueWith(_ => { });
             }
@@ -76,6 +79,7 @@ public sealed class IpcPipeClient : IDisposable
                 {
                     _writer = null;
                 }
+                IsConnected = false;
                 ConnectionChanged?.Invoke(false);
                 if (pipe is not null)
                 {
