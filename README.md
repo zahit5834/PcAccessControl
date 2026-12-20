@@ -23,6 +23,15 @@ PcAccessControl/
 
 ## 1. Sunucu Kurulumu (`http://156.233.71.74:5858`)
 
+### Hızlı Kurulum (Otomatik Rastgele Anahtarlı `.env`)
+1. Sunucuda `5858/tcp` portunu açın (`sudo ufw allow 5858/tcp`).
+2. Aşağıdaki komutla `.env` dosyasını güçlü rastgele anahtarlarla oluşturup Docker Compose'u başlatın:
+   ```bash
+   bash scripts/setup-server.sh --up
+   ```
+   Script; `API_KEY`, `BOOTSTRAP_INVITE_CODE`, `DEFAULT_AGENT_SECRET` ve hazır Windows `Install.ps1` komutunu ekrana yazdırır. *(Mevcut `.env` dosyasını sıfırlayıp yeniden üretmek için `--force` ekleyin.)*
+
+### Manuel Kurulum
 1. `.env.example` dosyasını `.env` olarak kopyalayıp `API_KEY`, `JWT_SIGNING_KEY`, `DEFAULT_AGENT_SECRET` ve isterseniz `APNS_*` değerlerini doldurun.
 2. Sunucuda `5858/tcp` portunu açın (`ufw allow 5858/tcp`).
 3. Docker Compose ile başlatın:
