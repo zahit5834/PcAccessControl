@@ -224,6 +224,18 @@ public sealed class SessionStateManager
         {
             _tickCounter++;
 
+            if (_tickCounter % 5 == 0)
+            {
+                var live = WtsInterop.GetActiveInteractiveSession();
+                if (live is not null &&
+                    (live.SessionId != _activeSessionId ||
+                     !string.Equals(live.UserName, _activeUser, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _activeSessionId = live.SessionId;
+                    _activeUser = live.UserName;
+                }
+            }
+
             if (_currentState == SessionState.Denied && _deniedAtUtc.HasValue)
             {
                 if ((DateTimeOffset.UtcNow - _deniedAtUtc.Value).TotalSeconds >= 10 && _activeSessionId != 0)
@@ -479,21 +491,30 @@ public sealed class SessionStateManager
 
     public async Task ApplyForceLockAsync(string reason)
     {
+        var liveSession = WtsInterop.GetActiveInteractiveSession();
         uint sid;
         lock (_lock)
         {
+            if (liveSession is not null)
+            {
+                _activeSessionId = liveSession.SessionId;
+                _activeUser = liveSession.UserName;
+            }
+
             _currentState = SessionState.Locked;
             _lockTitle = "Bilgisayar Kilitlendi";
             _lockMessage = reason;
             sid = _activeSessionId;
         }
 
+        _logger.LogInformation("Applying force lock on session {SessionId}: {Reason}", sid, reason);
         await BroadcastTrayStateAsync();
         await PushHeartbeatAsync();
 
         if (sid != 0)
         {
-            WtsInterop.DisconnectSession(sid);
+            var locked = WtsInterop.LockSession(sid);
+            _logger.LogInformation("LockSession({SessionId}) returned {Result}", sid, locked);
         }
     }
 
@@ -553,10 +574,11 @@ public sealed class SessionStateManager
 
     public void SignOutActiveSession()
     {
+        var liveSession = WtsInterop.GetActiveInteractiveSession();
         uint sid;
         lock (_lock)
         {
-            sid = _activeSessionId;
+            sid = _activeSessionId != 0 ? _activeSessionId : (liveSession?.SessionId ?? 0);
         }
         if (sid != 0)
         {

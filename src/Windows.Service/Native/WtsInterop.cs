@@ -216,9 +216,35 @@ public static class WtsInterop
         return WTSLogoffSession(IntPtr.Zero, sessionId, false);
     }
 
+    public static bool LockSession(uint sessionId)
+    {
+        if (!OperatingSystem.IsWindows() || sessionId == 0)
+        {
+            return false;
+        }
+
+        var rundll = Path.Combine(Environment.SystemDirectory, "rundll32.exe");
+        var locked = LaunchCommandInSession(sessionId, rundll, $"\"{rundll}\" user32.dll,LockWorkStation");
+        if (!locked)
+        {
+            locked = WTSDisconnectSession(IntPtr.Zero, sessionId, false);
+        }
+        return locked;
+    }
+
     public static bool LaunchProcessInSession(uint sessionId, string exePath)
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(exePath) || sessionId == 0)
+        if (!File.Exists(exePath))
+        {
+            return false;
+        }
+
+        return LaunchCommandInSession(sessionId, exePath, $"\"{exePath}\"");
+    }
+
+    public static bool LaunchCommandInSession(uint sessionId, string applicationPath, string commandLine)
+    {
+        if (!OperatingSystem.IsWindows() || sessionId == 0)
         {
             return false;
         }
@@ -244,13 +270,13 @@ public static class WtsInterop
                 wShowWindow = SW_SHOW
             };
 
-            var workDir = Path.GetDirectoryName(exePath);
+            var workDir = Path.GetDirectoryName(applicationPath);
             var flags = CREATE_NEW_CONSOLE | (env != IntPtr.Zero ? CREATE_UNICODE_ENVIRONMENT : 0);
 
             var ok = CreateProcessAsUser(
                 userToken,
-                exePath,
-                $"\"{exePath}\"",
+                applicationPath,
+                commandLine,
                 IntPtr.Zero,
                 IntPtr.Zero,
                 false,

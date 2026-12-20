@@ -55,6 +55,7 @@ public sealed class IpcPipeServer : BackgroundService
                 var client = new PipeClient(pipe);
                 pipe = null; // Ownership transferred to PipeClient
                 _clients[client.Id] = client;
+                _logger.LogInformation("IPC client connected: {ClientId} (total={Count})", client.Id, _clients.Count);
 
                 _ = HandleClientAsync(client, stoppingToken);
             }
@@ -109,6 +110,7 @@ public sealed class IpcPipeServer : BackgroundService
         {
             if (_clients.TryRemove(client.Id, out var removed))
             {
+                _logger.LogInformation("IPC client disconnected: {ClientId} (remaining={Count})", client.Id, _clients.Count);
                 removed.Dispose();
             }
         }
@@ -233,11 +235,11 @@ public sealed class IpcPipeServer : BackgroundService
             AccessControlType.Allow));
         ps.AddAccessRule(new PipeAccessRule(
             new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
-            PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance | PipeAccessRights.Synchronize,
             AccessControlType.Allow));
         ps.AddAccessRule(new PipeAccessRule(
             new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
-            PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance | PipeAccessRights.Synchronize,
             AccessControlType.Allow));
 
         return NamedPipeServerStreamAcl.Create(

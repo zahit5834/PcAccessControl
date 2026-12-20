@@ -53,7 +53,7 @@ public partial class App : System.Windows.Application
             }
             else
             {
-                _statusWindow.SetServiceDisconnected();
+                _statusWindow.SetServiceDisconnected(_pipeClient.LastError);
             }
             _statusWindow.Show();
             _statusWindow.Activate();
@@ -69,7 +69,7 @@ public partial class App : System.Windows.Application
         {
             if (!connected)
             {
-                _statusWindow.SetServiceDisconnected();
+                _statusWindow.SetServiceDisconnected(_pipeClient.LastError);
             }
         });
 

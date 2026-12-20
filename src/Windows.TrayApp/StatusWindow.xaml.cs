@@ -21,14 +21,16 @@ public partial class StatusWindow : Window
         Hide();
     }
 
-    public void SetServiceDisconnected()
+    public void SetServiceDisconnected(string? detail = null)
     {
         ModeTitleText.Text = "Servis Bağlantısı Bekleniyor...";
         UserSubText.Text = $"Kullanıcı: {Environment.UserName}";
         TimerCaptionText.Text = "DURUM";
         CountdownText.Text = "--:--:--";
         CountdownText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-        ConnectionText.Text = "Yerel servis (PcAccessControlService) ile bağlantı kurulamadı.";
+        ConnectionText.Text = string.IsNullOrWhiteSpace(detail)
+            ? "Yerel servis (PcAccessControlService) ile bağlantı kurulamadı."
+            : $"Servis bağlantı hatası: {detail}";
         RequestTimeButton.IsEnabled = false;
     }
 

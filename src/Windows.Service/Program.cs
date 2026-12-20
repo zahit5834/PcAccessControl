@@ -7,6 +7,9 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
     ContentRootPath = AppContext.BaseDirectory
 });
 
+var dataDir = builder.Configuration["PcAccessService:DataDirectory"] ?? @"C:\ProgramData\PcAccessControl";
+builder.Logging.AddProvider(new FileLoggerProvider(dataDir));
+
 builder.Services.Configure<ServiceOptions>(builder.Configuration.GetSection(ServiceOptions.SectionName));
 builder.Services.AddSingleton<LocalStateStore>();
 builder.Services.AddSingleton<SessionStateManager>();
