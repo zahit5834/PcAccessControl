@@ -23,9 +23,13 @@ if (-not $existing) {
         -UserMayNotChangePassword | Out-Null
     Write-Host "[OK] Yerel kullanıcı '$UserName' oluşturuldu." -ForegroundColor Green
 } else {
-    Set-LocalUser -Name $UserName -PasswordNeverExpires $true -UserMayNotChangePassword $true
     Write-Host "[INFO] Yerel kullanıcı '$UserName' zaten mevcut." -ForegroundColor Yellow
 }
+
+# Şifresiz doğrudan giriş (PasswordRequired=No, boş parola, süresi dolmaz)
+net user $UserName "" /passwordreq:no /logonpasswordchg:no | Out-Null
+Set-LocalUser -Name $UserName -Password ([SecureString]::new()) -PasswordNeverExpires $true -UserMayChangePassword $false
+Write-Host "[OK] '$UserName' hesabı şifresiz giriş için yapılandırıldı." -ForegroundColor Green
 
 $usersGroupName = ([System.Security.Principal.SecurityIdentifier]"S-1-5-32-545").Translate([System.Security.Principal.NTAccount]).Value.Split("\")[-1]
 $isMember = Get-LocalGroupMember -Group $usersGroupName -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*\$UserName" }

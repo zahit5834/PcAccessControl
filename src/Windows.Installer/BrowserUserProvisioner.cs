@@ -14,9 +14,12 @@ if (-not $existing) {{
     New-LocalUser -Name $user -FullName 'Tarayıcı Kullanıcısı' -Description 'Sadece Google Chrome izole hesabı' -NoPassword -UserMayNotChangePassword | Out-Null
     Write-Host ""Created local user $user""
 }} else {{
-    Set-LocalUser -Name $user -PasswordNeverExpires $true -UserMayNotChangePassword $true
     Write-Host ""Local user $user already exists""
 }}
+
+# Passwordless direct logon (PasswordRequired=No, explicit empty password, never expires)
+net user $user """" /passwordreq:no /logonpasswordchg:no | Out-Null
+Set-LocalUser -Name $user -Password ([SecureString]::new()) -PasswordNeverExpires $true -UserMayChangePassword $false
 
 $usersGroup = ([System.Security.Principal.SecurityIdentifier]'S-1-5-32-545').Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
 $inGroup = Get-LocalGroupMember -Group $usersGroup -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like ""*\$user"" }}
