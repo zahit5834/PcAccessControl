@@ -20,7 +20,6 @@ if (-not $existing) {
         -FullName $FullName `
         -Description "Sadece Google Chrome izole hesabı" `
         -NoPassword `
-        -PasswordNeverExpires `
         -UserMayNotChangePassword | Out-Null
     Write-Host "[OK] Yerel kullanıcı '$UserName' oluşturuldu." -ForegroundColor Green
 } else {

@@ -102,10 +102,12 @@ if (Test-Path $regRoot) {
     $explorerPol = "$regRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
     $restrictRun = "$explorerPol\RestrictRun"
     $sysPol = "$regRoot\Software\Microsoft\Windows\CurrentVersion\Policies\System"
+    $cmdPol = "$regRoot\Software\Policies\Microsoft\Windows\System"
 
     New-Item -Path $explorerPol -Force | Out-Null
     New-Item -Path $restrictRun -Force | Out-Null
     New-Item -Path $sysPol -Force | Out-Null
+    New-Item -Path $cmdPol -Force | Out-Null
 
     Set-ItemProperty -Path $explorerPol -Name "RestrictRun" -Value 1 -Type DWord
     Set-ItemProperty -Path $explorerPol -Name "NoRun" -Value 1 -Type DWord
@@ -114,7 +116,7 @@ if (Test-Path $regRoot) {
     Set-ItemProperty -Path $restrictRun -Name "1" -Value "chrome.exe" -Type String
     Set-ItemProperty -Path $restrictRun -Name "2" -Value "PcAccessControl.TrayApp.exe" -Type String
 
-    Set-ItemProperty -Path $sysPol -Name "DisableCMD" -Value 2 -Type DWord
+    Set-ItemProperty -Path $cmdPol -Name "DisableCMD" -Value 2 -Type DWord
     Set-ItemProperty -Path $sysPol -Name "DisableTaskMgr" -Value 1 -Type DWord
     Set-ItemProperty -Path $sysPol -Name "DisableRegistryTools" -Value 1 -Type DWord
 

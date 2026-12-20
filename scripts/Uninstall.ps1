@@ -50,6 +50,7 @@ try {
     if (Test-Path $regRoot) {
         Remove-ItemProperty -Path "$regRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name "RestrictRun","NoRun","NoControlPanel" -ErrorAction SilentlyContinue
         Remove-Item -Path "$regRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\RestrictRun" -Recurse -ErrorAction SilentlyContinue
+        Remove-ItemProperty -Path "$regRoot\Software\Policies\Microsoft\Windows\System" -Name "DisableCMD" -ErrorAction SilentlyContinue
         Remove-ItemProperty -Path "$regRoot\Software\Microsoft\Windows\CurrentVersion\Policies\System" -Name "DisableCMD","DisableTaskMgr","DisableRegistryTools" -ErrorAction SilentlyContinue
         Remove-ItemProperty -Path "$regRoot\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" -Name "Shell" -ErrorAction SilentlyContinue
         if ($loaded) {
