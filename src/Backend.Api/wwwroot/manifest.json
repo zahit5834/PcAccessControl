@@ -1,0 +1,19 @@
+{
+  "name": "PC Erişim Kontrolü",
+  "short_name": "PC Kontrol",
+  "description": "Ebeveyn / Kardeş Windows 11 uzaktan erişim ve süre kontrol paneli",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

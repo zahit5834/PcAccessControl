@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pcaccess-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pc_access_control}
+      POSTGRES_USER: ${POSTGRES_USER:-pcaccess}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMePostgresStrongPassword!}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pcaccess} -d ${POSTGRES_DB:-pc_access_control}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: src/Backend.Api/Dockerfile
+    container_name: pcaccess-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5858:5858"
+    environment:
+      ASPNETCORE_URLS: "http://+:5858"
+      ASPNETCORE_ENVIRONMENT: "Production"
+      Database__Provider: "PostgreSQL"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-pc_access_control};Username=${POSTGRES_USER:-pcaccess};Password=${POSTGRES_PASSWORD:-ChangeMePostgresStrongPassword!}"
+      Security__ApiKey: "${API_KEY:-CHANGE_ME_STRONG_DEVICE_API_KEY_64_CHARS}"
+      Security__JwtSigningKey: "${JWT_SIGNING_KEY:-CHANGE_ME_SUPER_SECRET_JWT_SIGNING_KEY_AT_LEAST_32_BYTES_LONG!}"
+      Security__BootstrapInviteCode: "${BOOTSTRAP_INVITE_CODE:-EBV-2026-INIT}"
+      Security__EnforceHmacSignature: "${ENFORCE_HMAC_SIGNATURE:-true}"
+      Security__MaxAdmins: "2"
+      AgentBootstrap__DefaultPcId: "${DEFAULT_PC_ID:-ev-oyun-pc}"
+      AgentBootstrap__DefaultMachineName: "${DEFAULT_MACHINE_NAME:-EV-OYUN-PC}"
+      AgentBootstrap__DefaultAgentSecret: "${DEFAULT_AGENT_SECRET:-CHANGE_ME_AGENT_BOOTSTRAP_SECRET_12345}"
+      AgentBootstrap__TimeZoneId: "${TIMEZONE_ID:-Europe/Istanbul}"
+      Apns__Enabled: "${APNS_ENABLED:-false}"
+      Apns__TeamId: "${APNS_TEAM_ID:-}"
+      Apns__KeyId: "${APNS_KEY_ID:-}"
+      Apns__BundleId: "${APNS_BUNDLE_ID:-com.zahit.pcaccesscontrol}"
+      Apns__P8PrivateKeyBase64: "${APNS_P8_BASE64:-}"
+      Apns__UseSandbox: "${APNS_USE_SANDBOX:-true}"
+
+volumes:
+  pgdata:

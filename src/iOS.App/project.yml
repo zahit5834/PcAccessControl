@@ -1,0 +1,28 @@
+name: PcAccessControl
+options:
+  bundleIdPrefix: com.zahit
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+targets:
+  PcAccessControl:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+      - path: Models
+      - path: Services
+      - path: ViewModels
+      - path: Views
+    info:
+      path: Info.plist
+    entitlements:
+      path: PcAccessControl.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zahit.pcaccesscontrol
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: PcAccessControl.entitlements

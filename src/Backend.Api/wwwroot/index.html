@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PC Kontrol" />
+  <title>PC Erişim Kontrolü — Yönetim Paneli</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Pairing / Login Screen -->
+  <main id="pairing-view" class="pairing-screen hidden">
+    <div class="pairing-card">
+      <div class="pairing-header">
+        <img src="/favicon.svg" alt="PC Kontrol" class="brand-logo-lg" />
+        <h1>PC Erişim Kontrolü</h1>
+        <p class="muted">Yönetici cihazını eşleştir ve Windows 11 bilgisayarını tarayıcıdan gerçek zamanlı kontrol et.</p>
+      </div>
+
+      <form id="pairing-form" class="form-stack" autocomplete="off">
+        <div class="field">
+          <label for="pair-server-url">Sunucu Adresi</label>
+          <input id="pair-server-url" type="url" placeholder="http://156.233.71.74:5858" required />
+        </div>
+
+        <div class="field">
+          <label for="pair-pc-id">PC Kimliği (PcId)</label>
+          <input id="pair-pc-id" type="text" value="ev-oyun-pc" placeholder="ev-oyun-pc" required />
+        </div>
+
+        <div class="field">
+          <label for="pair-api-key">Cihaz API Anahtarı (X-Api-Key)</label>
+          <input id="pair-api-key" type="password" placeholder="API_KEY değerini girin" required />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="pair-display-name">Yönetici Adı</label>
+            <input id="pair-display-name" type="text" value="Ben" placeholder="Ben / Abim" required />
+          </div>
+          <div class="field">
+            <label for="pair-invite-code">Davet Kodu</label>
+            <input id="pair-invite-code" type="text" placeholder="EBV-2026-INIT" class="uppercase-input" required />
+          </div>
+        </div>
+
+        <div id="pair-error" class="alert alert-error hidden"></div>
+
+        <button id="pair-submit-btn" type="submit" class="btn btn-primary btn-block btn-lg">
+          Eşleştir ve Bağlan
+        </button>
+      </form>
+
+      <div class="pairing-hint">
+        <strong>İpucu:</strong> iPhone Safari'de <em>Paylaş → Ana Ekrana Ekle</em> diyerek uygulama gibi kullanabilirsin.
+        Bu panel HTTP üzerinde HMAC-SHA256 imzalamasını tarayıcı içinde saf JS ile çalıştırır.
+      </div>
+    </div>
+  </main>
+
+  <!-- Authenticated App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/favicon.svg" alt="PC Kontrol" class="brand-logo" />
+        <div>
+          <div class="brand-title">PC Kontrol</div>
+          <div id="sidebar-admin-name" class="brand-sub">Yönetici</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Ana Menü">
+        <button class="nav-item active" data-tab="dashboard" type="button">
+          <svg viewBox="0 0 24 24" class="nav-icon"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          <span>Kontrol</span>
+          <span id="sidebar-badge" class="badge badge-orange hidden">0</span>
+        </button>
+        <button class="nav-item" data-tab="rules" type="button">
+          <svg viewBox="0 0 24 24" class="nav-icon"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <span>Kurallar</span>
+        </button>
+        <button class="nav-item" data-tab="logs" type="button">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          <span>Geçmiş</span>
+        </button>
+        <button class="nav-item" data-tab="settings" type="button">
+          <svg viewBox="0 0 24 24" class="nav-icon"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Ayarlar</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="live-indicator">
+          <span id="sidebar-conn-dot" class="dot dot-warn"></span>
+          <span id="sidebar-conn-text">Bağlanıyor...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <img src="/favicon.svg" alt="" class="brand-logo mobile-only" />
+          <h2 id="page-title">Kontrol Paneli</h2>
+        </div>
+        <div class="topbar-right">
+          <div class="live-pill">
+            <span id="topbar-conn-dot" class="dot dot-warn"></span>
+            <span id="topbar-conn-text">Bağlanıyor</span>
+          </div>
+          <button id="refresh-btn" class="icon-btn" type="button" title="Yenile" aria-label="Yenile">
+            <svg viewBox="0 0 24 24" class="nav-icon"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="global-error" class="alert alert-error hidden"></div>
+
+        <!-- TAB: DASHBOARD -->
+        <section id="tab-dashboard" class="tab-panel active">
+          <div class="grid-2">
+            <!-- PC Status Card -->
+            <div class="card hero-card">
+              <div class="card-header">
+                <div>
+                  <div id="pc-machine-name" class="card-eyebrow">EV-OYUN-PC</div>
+                  <div id="pc-state-title" class="card-title-lg">Durum alınıyor...</div>
+                </div>
+                <span id="pc-online-badge" class="pill pill-gray">ÇEVRİMDIŞI</span>
+              </div>
+
+              <div class="countdown-box">
+                <div id="countdown-caption" class="countdown-caption">KALAN SÜRE</div>
+                <div id="countdown-display" class="countdown-value">--:--:--</div>
+              </div>
+
+              <div class="stats-row">
+                <div class="stat-item">
+                  <span class="stat-label">Aktif Kullanıcı</span>
+                  <span id="pc-active-user" class="stat-val">-</span>
+                </div>
+                <div class="stat-item">
+                  <span class="stat-label">Bugün Kullanım</span>
+                  <span id="pc-today-used" class="stat-val">0 dk</span>
+                </div>
+                <div class="stat-item">
+                  <span class="stat-label">Kural Durumu</span>
+                  <span id="pc-rule-badge" class="stat-val">-</span>
+                </div>
+              </div>
+              <div id="pc-rule-message" class="rule-note">-</div>
+            </div>
+
+            <!-- Unlimited Mode & Quick Controls -->
+            <div class="stack-col">
+              <div id="unlimited-card" class="card unlimited-card">
+                <div class="unlimited-row">
+                  <div>
+                    <div class="card-title">Ben Oynuyorum (Süresiz Mod)</div>
+                    <p class="muted-sm">Açıkken kilit, mobil onay ve süre sınırları devre dışı kalır.</p>
+                  </div>
+                  <label class="switch" aria-label="Ben Oynuyorum (Süresiz Mod)">
+                    <input id="unlimited-toggle" type="checkbox" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div id="unlimited-meta" class="meta-line hidden"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-title mb-12">Hızlı Uzaktan Kontroller</div>
+                <div class="actions-grid">
+                  <button class="btn btn-secondary" data-adjust="15" type="button">+15 dk</button>
+                  <button class="btn btn-secondary" data-adjust="30" type="button">+30 dk</button>
+                  <button class="btn btn-secondary" data-adjust="-15" type="button">-15 dk</button>
+                </div>
+                <div class="actions-grid-2 mt-10">
+                  <button id="force-lock-btn" class="btn btn-warning" type="button">Kilitle</button>
+                  <button id="force-shutdown-btn" class="btn btn-danger" type="button">Kapat</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pending Requests -->
+          <div class="section-block">
+            <div class="section-header">
+              <h3>Bekleyen Talepler <span id="pending-count-pill" class="pill pill-orange">0</span></h3>
+            </div>
+            <div id="pending-list" class="pending-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB: RULES -->
+        <section id="tab-rules" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h3>Haftalık Erişim Kuralları</h3>
+              <p class="muted-sm">Gün bazlı izin saatleri ve maksimum kullanım sürelerini belirleyin.</p>
+            </div>
+            <button id="save-rules-btn" class="btn btn-primary" type="button">Kuralları Kaydet</button>
+          </div>
+          <div id="rules-list" class="rules-grid"></div>
+        </section>
+
+        <!-- TAB: AUDIT LOGS -->
+        <section id="tab-logs" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h3>İşlem Geçmişi</h3>
+              <p class="muted-sm">Kimin ne zaman onay, kural veya süresiz mod işlemi yaptığını görün.</p>
+            </div>
+            <div class="filter-bar">
+              <input id="log-filter-input" type="search" placeholder="Ara (isim, işlem, detay...)" class="search-input" />
+            </div>
+          </div>
+          <div class="card p-0 overflow-hidden">
+            <div id="logs-list" class="logs-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB: SETTINGS -->
+        <section id="tab-settings" class="tab-panel">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Bağlı Yöneticiler</div>
+                  <p class="muted-sm">Sistem en fazla 2 aktif yönetici cihazını destekler.</p>
+                </div>
+                <button id="create-invite-btn" class="btn btn-primary btn-sm" type="button">Davet Kodu Oluştur</button>
+              </div>
+              <div id="admins-list" class="admins-list"></div>
+
+              <div id="invite-result-box" class="invite-box hidden">
+                <div class="muted-sm">Yeni 2. Yönetici Davet Kodu (60 dk geçerli):</div>
+                <div class="invite-code-row">
+                  <code id="invite-code-text" class="invite-code">-</code>
+                  <button id="copy-invite-btn" class="btn btn-secondary btn-sm" type="button">Kopyala</button>
+                </div>
+                <div id="invite-expiry-text" class="meta-line"></div>
+              </div>
+            </div>
+
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-title mb-12">Bağlantı &amp; Bildirimler</div>
+                <div class="kv-list">
+                  <div class="kv-row"><span>Backend</span><code id="settings-server-url">-</code></div>
+                  <div class="kv-row"><span>PC Kimliği</span><code id="settings-pc-id">-</code></div>
+                  <div class="kv-row"><span>Aktif Yönetici</span><strong id="settings-admin-name">-</strong></div>
+                  <div class="kv-row"><span>SignalR</span><span id="settings-signalr-state">-</span></div>
+                  <div class="kv-row">
+                    <span>Yeni Talep Sesli Uyarısı</span>
+                    <label class="switch switch-sm">
+                      <input id="sound-toggle" type="checkbox" checked />
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title mb-8">Oturum</div>
+                <p class="muted-sm mb-12">Bu tarayıcıdaki eşleştirme bilgilerini (API Key, JWT, Refresh Token) temizler.</p>
+                <button id="logout-btn" class="btn btn-danger btn-block" type="button">Çıkış Yap / Eşleşmeyi Kaldır</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Alt Menü">
+      <button class="bottom-nav-item active" data-tab="dashboard" type="button">
+        <svg viewBox="0 0 24 24" class="nav-icon"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <span>Kontrol</span>
+        <span id="mobile-badge" class="bottom-badge hidden">0</span>
+      </button>
+      <button class="bottom-nav-item" data-tab="rules" type="button">
+        <svg viewBox="0 0 24 24" class="nav-icon"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Kurallar</span>
+      </button>
+      <button class="bottom-nav-item" data-tab="logs" type="button">
+        <svg viewBox="0 0 24 24" class="nav-icon"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        <span>Geçmiş</span>
+      </button>
+      <button class="bottom-nav-item" data-tab="settings" type="button">
+        <svg viewBox="0 0 24 24" class="nav-icon"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal: Edit Duration & Approve -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Süreyi Düzenle ve Onayla</h3>
+        <button id="edit-modal-close" class="icon-btn" type="button" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="edit-modal-summary" class="muted-sm mb-12"></p>
+        <div class="chips-row mb-12">
+          <button type="button" class="chip" data-chip="15">15 dk</button>
+          <button type="button" class="chip" data-chip="30">30 dk</button>
+          <button type="button" class="chip" data-chip="45">45 dk</button>
+          <button type="button" class="chip" data-chip="60">60 dk</button>
+          <button type="button" class="chip" data-chip="90">90 dk</button>
+          <button type="button" class="chip" data-chip="120">120 dk</button>
+        </div>
+        <div class="field mb-12">
+          <label for="edit-minutes-input">Onaylanacak Süre (dakika)</label>
+          <input id="edit-minutes-input" type="number" min="1" max="720" step="5" value="30" />
+        </div>
+        <div class="field">
+          <label for="edit-note-input">Yönetici Notu (isteğe bağlı)</label>
+          <input id="edit-note-input" type="text" placeholder="Örn: İyi eğlenceler" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="edit-modal-cancel" class="btn btn-secondary" type="button">İptal</button>
+        <button id="edit-modal-confirm" class="btn btn-success" type="button">Onayla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm Shutdown -->
+  <div id="shutdown-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Bilgisayarı Kapat</h3>
+        <button id="shutdown-modal-close" class="icon-btn" type="button" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>Bilgisayara uzaktan kapatma komutu gönderilecek ve <strong>15 saniye</strong> içinde tamamen kapanacaktır. Emin misin?</p>
+      </div>
+      <div class="modal-footer">
+        <button id="shutdown-modal-cancel" class="btn btn-secondary" type="button">Vazgeç</button>
+        <button id="shutdown-modal-confirm" class="btn btn-danger" type="button">Evet, Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/hmac.js"></script>
+  <script src="/js/api-client.js"></script>
+  <script src="/js/signalr-client.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

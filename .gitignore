@@ -1,0 +1,30 @@
+# .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+TestResults/
+*.log
+
+# Secrets & local runtime data
+.env
+.env.local
+*.p8
+*.pfx
+*.key
+*.pem
+*.db
+*.sqlite
+*.sqlite3
+state.json
+
+# OS / IDE / Xcode
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
