@@ -788,6 +788,16 @@
     setupSignalR();
     bindEvents();
 
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && window.ApiClient.isPaired()) {
+        if (!state.isSignalRConnected) {
+          signalR.disconnect();
+          signalR.connect();
+        }
+        refreshAll();
+      }
+    });
+
     if (window.ApiClient.isPaired()) {
       enterAppShell();
     } else {

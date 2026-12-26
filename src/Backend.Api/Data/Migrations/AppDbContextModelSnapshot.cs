@@ -107,6 +107,13 @@ namespace PcAccessControl.Backend.Data.Migrations
                     b.Property<DateTimeOffset>("PairedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("PreviousRefreshTokenGraceUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PreviousRefreshTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<DateTimeOffset>("RefreshTokenExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 

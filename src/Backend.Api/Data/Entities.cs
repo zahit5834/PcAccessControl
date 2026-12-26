@@ -33,6 +33,8 @@ public sealed class AdminUser
     public string? ApnsDeviceToken { get; set; }
     public string RefreshTokenHash { get; set; } = default!;
     public DateTimeOffset RefreshTokenExpiresAtUtc { get; set; }
+    public string? PreviousRefreshTokenHash { get; set; }
+    public DateTimeOffset? PreviousRefreshTokenGraceUntilUtc { get; set; }
     public string SigningSecret { get; set; } = default!;
     public bool IsActive { get; set; } = true;
     public DateTimeOffset PairedAtUtc { get; set; } = DateTimeOffset.UtcNow;

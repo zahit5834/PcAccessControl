@@ -90,17 +90,31 @@
       return resp;
     },
 
+    _refreshPromise: null,
+
     async refreshSession() {
       if (!this.refreshToken) throw new Error("Oturum bilgisi bulunamadı.");
-      const resp = await this.request("POST", "/api/auth/refresh", {
-        refreshToken: this.refreshToken,
-        deviceIdentifier: this.deviceIdentifier
-      }, { requiresBearer: false, signRequest: false, retryOn401: false });
+      if (this._refreshPromise) {
+        return this._refreshPromise;
+      }
 
-      localStorage.setItem(STORAGE_KEYS.accessToken, resp.accessToken);
-      localStorage.setItem(STORAGE_KEYS.refreshToken, resp.refreshToken);
-      localStorage.setItem(STORAGE_KEYS.adminDisplayName, resp.displayName);
-      return resp;
+      this._refreshPromise = (async () => {
+        try {
+          const resp = await this.request("POST", "/api/auth/refresh", {
+            refreshToken: this.refreshToken,
+            deviceIdentifier: this.deviceIdentifier
+          }, { requiresBearer: false, signRequest: false, retryOn401: false });
+
+          localStorage.setItem(STORAGE_KEYS.accessToken, resp.accessToken);
+          localStorage.setItem(STORAGE_KEYS.refreshToken, resp.refreshToken);
+          localStorage.setItem(STORAGE_KEYS.adminDisplayName, resp.displayName);
+          return resp;
+        } finally {
+          this._refreshPromise = null;
+        }
+      })();
+
+      return this._refreshPromise;
     },
 
     async request(method, pathAndQuery, bodyObj = undefined, opts = {}) {
@@ -122,8 +136,9 @@
         headers["Content-Type"] = "application/json";
       }
 
-      if (requiresBearer && this.accessToken) {
-        headers["Authorization"] = `Bearer ${this.accessToken}`;
+      const usedAccessToken = requiresBearer ? this.accessToken : "";
+      if (usedAccessToken) {
+        headers["Authorization"] = `Bearer ${usedAccessToken}`;
       }
 
       if (signRequest && this.signingSecret) {
@@ -144,7 +159,10 @@
       const res = await fetch(url, fetchOpts);
 
       if (res.status === 401 && requiresBearer && retryOn401 && this.refreshToken) {
-        await this.refreshSession();
+        // If another parallel request already refreshed the token while this one was in flight, retry with it.
+        if (!this.accessToken || this.accessToken === usedAccessToken) {
+          await this.refreshSession();
+        }
         return this.request(method, pathAndQuery, bodyObj, {
           requiresBearer,
           signRequest,

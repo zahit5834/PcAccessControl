@@ -20,10 +20,26 @@ private struct ErrorEnvelope: Decodable {
     let error: String?
 }
 
+private actor RefreshCoordinator {
+    private var inFlightTask: Task<Void, Error>?
+
+    func run(_ operation: @escaping () async throws -> Void) async throws {
+        if let existing = inFlightTask {
+            try await existing.value
+            return
+        }
+        let task = Task { try await operation() }
+        inFlightTask = task
+        defer { inFlightTask = nil }
+        try await task.value
+    }
+}
+
 final class ApiClient {
     static let shared = ApiClient()
     private let keychain = KeychainService.shared
     private let session: URLSession
+    private let refreshCoordinator = RefreshCoordinator()
 
     private init() {
         let cfg = URLSessionConfiguration.default
@@ -78,21 +94,25 @@ final class ApiClient {
     }
 
     func refreshSession() async throws {
-        guard let refreshToken = keychain.read("refreshToken") else {
-            throw ApiError.unauthorized
+        try await refreshCoordinator.run { [weak self] in
+            guard let self else { return }
+            guard let refreshToken = self.keychain.read("refreshToken") else {
+                throw ApiError.unauthorized
+            }
+
+            let resp: RefreshTokenResponse = try await self.send(
+                method: "POST",
+                pathAndQuery: "/api/auth/refresh",
+                body: RefreshTokenRequest(refreshToken: refreshToken, deviceIdentifier: self.deviceIdentifier),
+                requiresBearer: false,
+                signRequest: false,
+                retryOnUnauthorized: false
+            )
+
+            self.keychain.save(resp.accessToken, for: "accessToken")
+            self.keychain.save(resp.refreshToken, for: "refreshToken")
+            self.keychain.save(resp.displayName, for: "adminDisplayName")
         }
-
-        let resp: RefreshTokenResponse = try await send(
-            method: "POST",
-            pathAndQuery: "/api/auth/refresh",
-            body: RefreshTokenRequest(refreshToken: refreshToken, deviceIdentifier: deviceIdentifier),
-            requiresBearer: false,
-            signRequest: false
-        )
-
-        keychain.save(resp.accessToken, for: "accessToken")
-        keychain.save(resp.refreshToken, for: "refreshToken")
-        keychain.save(resp.displayName, for: "adminDisplayName")
     }
 
     func updateApnsToken(_ token: String) async throws {
@@ -232,8 +252,9 @@ final class ApiClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
-        if requiresBearer, let token = keychain.read("accessToken") {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let usedAccessToken = requiresBearer ? keychain.read("accessToken") : nil
+        if let usedAccessToken {
+            req.setValue("Bearer \(usedAccessToken)", forHTTPHeaderField: "Authorization")
         }
 
         if signRequest, let secret = keychain.read("signingSecret") {
@@ -249,7 +270,10 @@ final class ApiClient {
         }
 
         if http.statusCode == 401 && requiresBearer && retryOnUnauthorized {
-            try await refreshSession()
+            let currentToken = keychain.read("accessToken")
+            if currentToken == nil || currentToken == usedAccessToken {
+                try await refreshSession()
+            }
             return try await performRequest(
                 method: method,
                 pathAndQuery: pathAndQuery,

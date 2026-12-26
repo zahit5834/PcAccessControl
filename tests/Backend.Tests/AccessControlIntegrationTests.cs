@@ -267,6 +267,35 @@ public sealed class AccessControlIntegrationTests
         Assert.Equal(HttpStatusCode.Unauthorized, protectedApi.StatusCode);
     }
 
+    [Fact]
+    public async Task ConcurrentRefresh_WithinGraceWindow_SucceedsWithoutInvalidatingDevice()
+    {
+        await using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", TestBackendFactory.TestApiKey);
+
+        var pairResp = await client.PostAsJsonAsync("/api/auth/pair", new PairAdminRequest(
+            TestBackendFactory.TestBootstrapInvite, "Ben", "iphone-race"));
+        Assert.Equal(HttpStatusCode.OK, pairResp.StatusCode);
+        var admin = await pairResp.Content.ReadFromJsonAsync<PairAdminResponse>();
+        Assert.NotNull(admin);
+
+        // First refresh rotates token
+        var r1Resp = await client.PostAsJsonAsync("/api/auth/refresh",
+            new RefreshTokenRequest(admin!.RefreshToken, "iphone-race"));
+        Assert.Equal(HttpStatusCode.OK, r1Resp.StatusCode);
+
+        // Second concurrent request arriving with the SAME previous refresh token succeeds within grace window
+        var r2Resp = await client.PostAsJsonAsync("/api/auth/refresh",
+            new RefreshTokenRequest(admin.RefreshToken, "iphone-race"));
+        Assert.Equal(HttpStatusCode.OK, r2Resp.StatusCode);
+
+        // Completely wrong token is still rejected
+        var badResp = await client.PostAsJsonAsync("/api/auth/refresh",
+            new RefreshTokenRequest("not-a-valid-token", "iphone-race"));
+        Assert.Equal(HttpStatusCode.Unauthorized, badResp.StatusCode);
+    }
+
     private static HubConnection BuildHubConnection(TestBackendFactory factory, string jwt)
     {
         var baseUri = factory.Server.BaseAddress;

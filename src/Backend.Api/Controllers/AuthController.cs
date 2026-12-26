@@ -76,6 +76,8 @@ public sealed class AuthController : ControllerBase
             admin.DisplayName = request.DisplayName.Trim();
             admin.RefreshTokenHash = DbSeeder.HashSecret(rawRefreshToken);
             admin.RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(_security.RefreshTokenDays);
+            admin.PreviousRefreshTokenHash = null;
+            admin.PreviousRefreshTokenGraceUntilUtc = null;
             admin.SigningSecret = signingSecret;
             admin.ApnsDeviceToken = string.IsNullOrWhiteSpace(request.ApnsDeviceToken) ? admin.ApnsDeviceToken : request.ApnsDeviceToken.Trim();
             admin.LastSeenAtUtc = DateTimeOffset.UtcNow;
@@ -125,22 +127,31 @@ public sealed class AuthController : ControllerBase
             return BadRequest(new { error = "RefreshToken ve DeviceIdentifier zorunludur." });
         }
 
+        var now = DateTimeOffset.UtcNow;
         var tokenHash = DbSeeder.HashSecret(request.RefreshToken.Trim());
+        var deviceId = request.DeviceIdentifier.Trim();
         var admin = await _db.AdminUsers.FirstOrDefaultAsync(
-            a => a.RefreshTokenHash == tokenHash &&
-                 a.DeviceIdentifier == request.DeviceIdentifier.Trim() &&
-                 a.IsActive,
+            a => a.DeviceIdentifier == deviceId &&
+                 a.IsActive &&
+                 (a.RefreshTokenHash == tokenHash ||
+                  (a.PreviousRefreshTokenHash == tokenHash &&
+                   a.PreviousRefreshTokenGraceUntilUtc != null &&
+                   a.PreviousRefreshTokenGraceUntilUtc >= now)),
             ct);
 
-        if (admin is null || admin.RefreshTokenExpiresAtUtc < DateTimeOffset.UtcNow)
+        if (admin is null || admin.RefreshTokenExpiresAtUtc < now)
         {
             return Unauthorized(new { error = "Geçersiz veya süresi dolmuş refresh token." });
         }
 
+        // Keep previous token valid for 5 minutes to prevent concurrent refresh races or dropped responses.
+        admin.PreviousRefreshTokenHash = admin.RefreshTokenHash;
+        admin.PreviousRefreshTokenGraceUntilUtc = now.AddMinutes(5);
+
         var nextRefresh = DbSeeder.GenerateRandomSecret(48);
         admin.RefreshTokenHash = DbSeeder.HashSecret(nextRefresh);
-        admin.RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(_security.RefreshTokenDays);
-        admin.LastSeenAtUtc = DateTimeOffset.UtcNow;
+        admin.RefreshTokenExpiresAtUtc = now.AddDays(_security.RefreshTokenDays);
+        admin.LastSeenAtUtc = now;
         await _db.SaveChangesAsync(ct);
 
         var (jwt, expiresAt) = _jwt.GenerateAdminToken(admin);
@@ -235,6 +246,8 @@ public sealed class AuthController : ControllerBase
         }
 
         target.IsActive = false;
+        target.PreviousRefreshTokenHash = null;
+        target.PreviousRefreshTokenGraceUntilUtc = null;
         await _db.SaveChangesAsync(ct);
 
         var actorName = User.Identity?.Name ?? "Admin";

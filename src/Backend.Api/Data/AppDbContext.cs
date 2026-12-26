@@ -37,6 +37,7 @@ public sealed class AppDbContext : DbContext
             e.HasIndex(x => x.DeviceIdentifier);
             e.Property(x => x.ApnsDeviceToken).HasMaxLength(256);
             e.Property(x => x.RefreshTokenHash).HasMaxLength(128).IsRequired();
+            e.Property(x => x.PreviousRefreshTokenHash).HasMaxLength(128);
             e.Property(x => x.SigningSecret).HasMaxLength(128).IsRequired();
         });
 
