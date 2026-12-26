@@ -89,7 +89,8 @@ public sealed class IpcPipeServer : BackgroundService
     {
         try
         {
-            await SendToClientAsync(client, IpcMessageTypes.TrayState, _stateManager.GetCurrentTrayPayload(), ct);
+            // Fire initial state without blocking entry into the pipe read loop (prevents full-duplex deadlock).
+            _ = SendToClientAsync(client, IpcMessageTypes.TrayState, _stateManager.GetCurrentTrayPayload(), ct);
 
             using var reader = new StreamReader(client.Pipe, Encoding.UTF8, leaveOpen: true);
             while (client.Pipe.IsConnected && !ct.IsCancellationRequested && !client.IsDisposed)
@@ -195,10 +196,13 @@ public sealed class IpcPipeServer : BackgroundService
             return;
         }
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+
         var lockAcquired = false;
         try
         {
-            await client.WriteLock.WaitAsync(ct);
+            await client.WriteLock.WaitAsync(timeoutCts.Token);
             lockAcquired = true;
 
             if (client.IsDisposed || !client.Pipe.IsConnected)
@@ -206,11 +210,20 @@ public sealed class IpcPipeServer : BackgroundService
                 return;
             }
 
-            await client.Pipe.WriteAsync(jsonBytes, ct);
-            await client.Pipe.FlushAsync(ct);
+            // Do NOT call Pipe.FlushAsync() on Windows NamedPipeServerStream:
+            // FlushFileBuffers blocks until the remote client reads all bytes (deadlock risk).
+            await client.Pipe.WriteAsync(jsonBytes, timeoutCts.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogWarning("IPC write timed out for client {ClientId} ({Type}); dropping client.", client.Id, type);
+            if (_clients.TryRemove(client.Id, out var hung))
+            {
+                hung.Dispose();
+            }
         }
         catch (ObjectDisposedException)
         {

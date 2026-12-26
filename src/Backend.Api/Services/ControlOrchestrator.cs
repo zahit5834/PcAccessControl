@@ -216,6 +216,27 @@ public sealed class ControlOrchestrator
             return ToDto(blocked);
         }
 
+        if (!eval.RequireApprovalOnLogin)
+        {
+            var autoMinutes = Math.Clamp(eval.SuggestedGrantMinutes, 1, 720);
+            pc.RemainingSeconds = autoMinutes * 60;
+            pc.GraceSecondsRemaining = null;
+            pc.CurrentState = SessionState.ActiveApproved;
+            pc.ActiveWindowsUser = request.WindowsUserName;
+            await _db.SaveChangesAsync(ct);
+
+            await _hub.Clients.Group(PcGroup(pc.Id)).SendAsync(
+                HubEvents.GrantSession,
+                new SessionGrantCommand(null, autoMinutes, IsTimeAddition: false, "Kural Motoru",
+                    "Kural gereği onay istemeden otomatik oturum açma izni verildi."),
+                ct);
+
+            await AddAuditAsync(pc.Id, ActorType.System, "Kural Motoru", "Otomatik Oturum İzni",
+                $"{request.WindowsUserName} için {autoMinutes} dk otomatik izin verildi (onay gerekmiyor).", ct);
+            await BroadcastPcStatusAsync(pc.Id, ct);
+            return null;
+        }
+
         // Expire any stale pending login approvals for the same PC to avoid duplicates
         var stalePending = await _db.AccessRequests
             .Where(r => r.PcId == pc.Id && r.Type == AccessRequestType.LoginApproval && r.Status == AccessRequestStatus.Pending)

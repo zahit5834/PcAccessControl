@@ -9,8 +9,9 @@ namespace PcAccessControl.TrayApp;
 public sealed class IpcPipeClient : IDisposable
 {
     private readonly CancellationTokenSource _cts = new();
-    private readonly object _writeLock = new();
-    private StreamWriter? _writer;
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly object _pipeRefLock = new();
+    private NamedPipeClientStream? _activePipe;
 
     public event Action<TrayStatePayload>? StateReceived;
     public event Action<ToastPayload>? ToastReceived;
@@ -33,16 +34,16 @@ public sealed class IpcPipeClient : IDisposable
                 pipe = new NamedPipeClientStream(".", IpcConstants.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 await pipe.ConnectAsync(3000, ct);
 
-                var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-                lock (_writeLock)
+                lock (_pipeRefLock)
                 {
-                    _writer = writer;
+                    _activePipe = pipe;
                 }
                 IsConnected = true;
                 LastError = null;
                 ConnectionChanged?.Invoke(true);
 
-                await SendAsync(IpcMessageTypes.TrayHello, new TrayHelloPayload(0, Environment.UserName), ct);
+                // Send TrayHello concurrently so we enter ReadLineAsync immediately (prevents full-duplex deadlock).
+                _ = SendAsync(IpcMessageTypes.TrayHello, new TrayHelloPayload(0, Environment.UserName), ct);
 
                 using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
                 while (pipe.IsConnected && !ct.IsCancellationRequested)
@@ -74,19 +75,19 @@ public sealed class IpcPipeClient : IDisposable
                 IsConnected = false;
                 LastError = ex.Message;
                 ConnectionChanged?.Invoke(false);
-                await Task.Delay(1500, ct).ContinueWith(_ => { });
+                try { await Task.Delay(1500, ct); } catch (OperationCanceledException) { break; }
             }
             finally
             {
-                lock (_writeLock)
+                lock (_pipeRefLock)
                 {
-                    _writer = null;
+                    _activePipe = null;
                 }
                 IsConnected = false;
                 ConnectionChanged?.Invoke(false);
                 if (pipe is not null)
                 {
-                    await pipe.DisposeAsync();
+                    try { pipe.Dispose(); } catch { }
                 }
             }
         }
@@ -94,27 +95,45 @@ public sealed class IpcPipeClient : IDisposable
 
     public async Task SendAsync<T>(string type, T payload, CancellationToken ct = default)
     {
-        StreamWriter? writer;
-        lock (_writeLock)
+        NamedPipeClientStream? pipe;
+        lock (_pipeRefLock)
         {
-            writer = _writer;
+            pipe = _activePipe;
         }
-        if (writer is null) return;
+        if (pipe is null || !pipe.IsConnected) return;
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+
+        var lockAcquired = false;
         try
         {
+            await _writeLock.WaitAsync(timeoutCts.Token);
+            lockAcquired = true;
+
+            if (!pipe.IsConnected) return;
+
             var env = new IpcEnvelope(type, JsonSerializer.Serialize(payload));
-            var json = JsonSerializer.Serialize(env);
-            await writer.WriteLineAsync(json.AsMemory(), ct);
+            var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(env) + "\n");
+            // Write directly without FlushAsync() to avoid FlushFileBuffers deadlocks on Windows Named Pipes.
+            await pipe.WriteAsync(jsonBytes, timeoutCts.Token);
         }
         catch
         {
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                try { _writeLock.Release(); } catch (ObjectDisposedException) { }
+            }
         }
     }
 
     public void Dispose()
     {
         _cts.Cancel();
+        try { _writeLock.Dispose(); } catch { }
         _cts.Dispose();
     }
 }

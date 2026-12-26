@@ -657,9 +657,20 @@ public sealed class SessionStateManager
 
     private async Task BroadcastTrayStateAsync(CancellationToken ct = default)
     {
-        if (_sendState is not null)
+        if (_sendState is null)
         {
-            await _sendState(GetCurrentTrayPayload(), ct);
+            return;
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+            await _sendState(GetCurrentTrayPayload(), timeoutCts.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "BroadcastTrayStateAsync failed or timed out.");
         }
     }
 
