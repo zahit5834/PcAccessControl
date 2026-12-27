@@ -61,7 +61,7 @@ public sealed class AuthController : ControllerBase
             .FirstOrDefaultAsync(a => a.DeviceIdentifier == request.DeviceIdentifier.Trim() && a.IsActive, ct);
 
         var activeAdminCount = await _db.AdminUsers.CountAsync(a => a.IsActive, ct);
-        if (existingDevice is null && activeAdminCount >= _security.MaxAdmins)
+        if (existingDevice is null && _security.MaxAdmins > 0 && activeAdminCount >= _security.MaxAdmins)
         {
             return Conflict(new { error = $"Maksimum yönetici sayısına ({_security.MaxAdmins}) ulaşıldı." });
         }
@@ -163,7 +163,7 @@ public sealed class AuthController : ControllerBase
     public async Task<ActionResult<CreateInviteResponse>> CreateInvite([FromBody] CreateInviteRequest request, CancellationToken ct)
     {
         var activeCount = await _db.AdminUsers.CountAsync(a => a.IsActive, ct);
-        if (activeCount >= _security.MaxAdmins)
+        if (_security.MaxAdmins > 0 && activeCount >= _security.MaxAdmins)
         {
             return Conflict(new { error = $"Zaten maksimum ({_security.MaxAdmins}) yönetici kayıtlı." });
         }
@@ -178,7 +178,7 @@ public sealed class AuthController : ControllerBase
         {
             Id = Guid.NewGuid(),
             Code = code,
-            Label = request.Label ?? "İkinci Yönetici Daveti",
+            Label = request.Label ?? "Yeni Yönetici Daveti",
             CreatedByAdminId = adminId == Guid.Empty ? null : adminId,
             CreatedAtUtc = DateTimeOffset.UtcNow,
             ExpiresAtUtc = expiresAt
@@ -226,6 +226,7 @@ public sealed class AuthController : ControllerBase
                 a.LastSeenAtUtc))
             .ToListAsync(ct);
 
+        Response.Headers["X-Max-Admins"] = _security.MaxAdmins.ToString();
         return Ok(admins);
     }
 

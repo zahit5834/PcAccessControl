@@ -242,14 +242,14 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">Bağlı Yöneticiler</div>
-                  <p class="muted-sm">Sistem en fazla 2 aktif yönetici cihazını destekler.</p>
+                  <p id="admins-limit-desc" class="muted-sm">Sistem en fazla 5 aktif yönetici cihazını destekler.</p>
                 </div>
                 <button id="create-invite-btn" class="btn btn-primary btn-sm" type="button">Davet Kodu Oluştur</button>
               </div>
               <div id="admins-list" class="admins-list"></div>
 
               <div id="invite-result-box" class="invite-box hidden">
-                <div class="muted-sm">Yeni 2. Yönetici Davet Kodu (60 dk geçerli):</div>
+                <div class="muted-sm">Yeni Yönetici Davet Kodu (60 dk geçerli):</div>
                 <div class="invite-code-row">
                   <code id="invite-code-text" class="invite-code">-</code>
                   <button id="copy-invite-btn" class="btn btn-secondary btn-sm" type="button">Kopyala</button>

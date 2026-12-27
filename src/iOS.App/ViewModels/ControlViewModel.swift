@@ -13,6 +13,7 @@ final class ControlViewModel: ObservableObject {
     @Published var rules: [ScheduleRuleDto] = []
     @Published var auditLogs: [AuditLogDto] = []
     @Published var admins: [AdminSummaryDto] = []
+    @Published var maxAdmins: Int = 5
 
     @Published var bannerMessage: String?
     @Published var errorMessage: String?
@@ -125,13 +126,13 @@ final class ControlViewModel: ObservableObject {
             async let reqs = api.fetchPendingRequests()
             async let rls = api.fetchRules()
             async let logs = api.fetchAuditLogs()
-            async let adms = api.fetchAdmins()
+            async let admsResult = api.fetchAdminsWithLimit()
 
             pcStatus = try await st
             pendingRequests = try await reqs
             rules = try await rls
             auditLogs = try await logs
-            admins = try await adms
+            (admins, maxAdmins) = try await admsResult
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

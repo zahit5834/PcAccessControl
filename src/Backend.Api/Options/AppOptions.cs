@@ -9,7 +9,7 @@ public sealed class SecurityOptions
     public string JwtAudience { get; set; } = "PcAccessControl.Clients";
     public int AccessTokenMinutes { get; set; } = 1440;
     public int RefreshTokenDays { get; set; } = 365;
-    public int MaxAdmins { get; set; } = 2;
+    public int MaxAdmins { get; set; } = 5;
     public string BootstrapInviteCode { get; set; } = "EBV-2026-INIT";
     public bool EnforceHmacSignature { get; set; } = false;
     public int TimestampToleranceSeconds { get; set; } = 300;

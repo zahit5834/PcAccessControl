@@ -7,9 +7,14 @@ struct SettingsView: View {
     @State private var showInviteSheet = false
 
     var body: some View {
+        let activeAdminCount = vm.admins.filter({ $0.isActive }).count
+        let sectionTitle = vm.maxAdmins > 0
+            ? "Yönetici Cihazları (\(activeAdminCount)/\(vm.maxAdmins))"
+            : "Yönetici Cihazları (\(activeAdminCount))"
+
         NavigationStack {
             List {
-                Section("Yönetici Cihazları (Maks. 2)") {
+                Section(sectionTitle) {
                     ForEach(vm.admins) { admin in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -26,8 +31,8 @@ struct SettingsView: View {
                         }
                     }
 
-                    if vm.admins.filter({ $0.isActive }).count < 2 {
-                        Button("İkinci Yönetici İçin Davet Kodu Oluştur") {
+                    if vm.maxAdmins <= 0 || activeAdminCount < vm.maxAdmins {
+                        Button("Yeni Yönetici İçin Davet Kodu Oluştur") {
                             Task {
                                 generatedInvite = await vm.createInvite()
                                 if generatedInvite != nil {

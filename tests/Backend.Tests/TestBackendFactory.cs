@@ -19,10 +19,12 @@ public sealed class TestBackendFactory : WebApplicationFactory<Program>, IAsyncL
 
     private readonly SqliteConnection _sqliteConnection = new("DataSource=:memory:");
     private readonly bool _enforceHmac;
+    private readonly int _maxAdmins;
 
-    public TestBackendFactory(bool enforceHmac = false)
+    public TestBackendFactory(bool enforceHmac = false, int maxAdmins = 2)
     {
         _enforceHmac = enforceHmac;
+        _maxAdmins = maxAdmins;
         _sqliteConnection.Open();
     }
 
@@ -44,7 +46,7 @@ public sealed class TestBackendFactory : WebApplicationFactory<Program>, IAsyncL
                 ["Security:ApiKey"] = TestApiKey,
                 ["Security:JwtSigningKey"] = "TEST_JWT_SIGNING_KEY_WITH_MORE_THAN_32_BYTES_LENGTH!",
                 ["Security:BootstrapInviteCode"] = TestBootstrapInvite,
-                ["Security:MaxAdmins"] = "2",
+                ["Security:MaxAdmins"] = _maxAdmins.ToString(),
                 ["Security:EnforceHmacSignature"] = _enforceHmac ? "true" : "false",
                 ["AgentBootstrap:DefaultPcId"] = TestPcId,
                 ["AgentBootstrap:DefaultMachineName"] = "TEST-PC",

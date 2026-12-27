@@ -35,7 +35,7 @@ services:
       Security__JwtSigningKey: "${JWT_SIGNING_KEY:-CHANGE_ME_SUPER_SECRET_JWT_SIGNING_KEY_AT_LEAST_32_BYTES_LONG!}"
       Security__BootstrapInviteCode: "${BOOTSTRAP_INVITE_CODE:-EBV-2026-INIT}"
       Security__EnforceHmacSignature: "${ENFORCE_HMAC_SIGNATURE:-true}"
-      Security__MaxAdmins: "2"
+      Security__MaxAdmins: "${MAX_ADMINS:-5}"
       AgentBootstrap__DefaultPcId: "${DEFAULT_PC_ID:-ev-oyun-pc}"
       AgentBootstrap__DefaultMachineName: "${DEFAULT_MACHINE_NAME:-EV-OYUN-PC}"
       AgentBootstrap__DefaultAgentSecret: "${DEFAULT_AGENT_SECRET:-CHANGE_ME_AGENT_BOOTSTRAP_SECRET_12345}"

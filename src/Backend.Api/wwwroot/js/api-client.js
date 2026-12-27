@@ -22,6 +22,7 @@
   }
 
   const ApiClient = {
+    maxAdmins: 5,
     get serverUrl() {
       const stored = localStorage.getItem(STORAGE_KEYS.serverUrl);
       if (stored) return stored.replace(/\/+$/, "");
@@ -172,6 +173,14 @@
 
       if (res.status === 204) return null;
 
+      const maxAdminsHeader = res.headers.get("X-Max-Admins");
+      if (maxAdminsHeader !== null) {
+        const parsed = parseInt(maxAdminsHeader, 10);
+        if (!Number.isNaN(parsed)) {
+          this.maxAdmins = parsed;
+        }
+      }
+
       const text = await res.text();
       let data = null;
       if (text) {
@@ -232,7 +241,7 @@
     getAdmins() {
       return this.request("GET", "/api/auth/admins");
     },
-    createInvite(label = "İkinci Yönetici", expiresInMinutes = 60) {
+    createInvite(label = "Yeni Yönetici", expiresInMinutes = 60) {
       return this.request("POST", "/api/auth/invite", { label, expiresInMinutes });
     },
     revokeAdmin(id) {

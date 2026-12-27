@@ -73,6 +73,49 @@ public sealed class AccessControlIntegrationTests
     }
 
     [Fact]
+    public async Task MultiAdmin_Pairing_SupportsFiveAdmins_And_ExposesMaxAdminsHeader()
+    {
+        await using var factory = new TestBackendFactory(maxAdmins: 5);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", TestBackendFactory.TestApiKey);
+
+        // Pair Admin 1 using bootstrap invite
+        var pair1Resp = await client.PostAsJsonAsync("/api/auth/pair", new PairAdminRequest(
+            TestBackendFactory.TestBootstrapInvite, "Admin 1", "device-admin-1"));
+        Assert.Equal(HttpStatusCode.OK, pair1Resp.StatusCode);
+        var admin1 = await pair1Resp.Content.ReadFromJsonAsync<PairAdminResponse>();
+        Assert.NotNull(admin1);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin1!.AccessToken);
+
+        // Pair Admins 2..5 using invites created by Admin 1
+        for (var i = 2; i <= 5; i++)
+        {
+            var invResp = await client.PostAsJsonAsync("/api/auth/invite", new CreateInviteRequest($"Admin {i} Daveti", 30));
+            Assert.Equal(HttpStatusCode.OK, invResp.StatusCode);
+            var invite = await invResp.Content.ReadFromJsonAsync<CreateInviteResponse>();
+            Assert.NotNull(invite);
+
+            var pairResp = await client.PostAsJsonAsync("/api/auth/pair", new PairAdminRequest(
+                invite!.Code, $"Admin {i}", $"device-admin-{i}"));
+            Assert.Equal(HttpStatusCode.OK, pairResp.StatusCode);
+        }
+
+        // Verify GET /api/auth/admins exposes X-Max-Admins=5 and returns 5 active admins
+        var listResp = await client.GetAsync("/api/auth/admins");
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        Assert.True(listResp.Headers.TryGetValues("X-Max-Admins", out var headerValues));
+        Assert.Equal("5", headerValues!.Single());
+        var admins = await listResp.Content.ReadFromJsonAsync<List<AdminSummaryDto>>();
+        Assert.NotNull(admins);
+        Assert.Equal(5, admins!.Count(a => a.IsActive));
+
+        // 6th invite must be rejected with 409 Conflict
+        var inv6Resp = await client.PostAsJsonAsync("/api/auth/invite", new CreateInviteRequest("Altıncı", 30));
+        Assert.Equal(HttpStatusCode.Conflict, inv6Resp.StatusCode);
+    }
+
+    [Fact]
     public async Task HmacSignature_IsValidated_WhenEnforced()
     {
         await using var factory = new TestBackendFactory(enforceHmac: true);

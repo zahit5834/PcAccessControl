@@ -177,6 +177,20 @@ final class ApiClient {
         try await send(method: "GET", pathAndQuery: "/api/auth/admins")
     }
 
+    func fetchAdminsWithLimit() async throws -> (admins: [AdminSummaryDto], maxAdmins: Int) {
+        let (data, http) = try await performRequest(
+            method: "GET",
+            pathAndQuery: "/api/auth/admins",
+            bodyData: nil,
+            requiresBearer: true,
+            signRequest: true,
+            retryOnUnauthorized: true
+        )
+        let admins = try JsonCoding.decoder.decode([AdminSummaryDto].self, from: data)
+        let maxAdmins = Int(http.value(forHTTPHeaderField: "X-Max-Admins") ?? "") ?? 5
+        return (admins, maxAdmins)
+    }
+
     func createInvite(label: String? = nil, expiresInMinutes: Int = 60) async throws -> CreateInviteResponse {
         try await send(method: "POST", pathAndQuery: "/api/auth/invite", body: CreateInviteRequest(label: label, expiresInMinutes: expiresInMinutes))
     }

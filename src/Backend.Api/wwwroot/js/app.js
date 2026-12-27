@@ -367,7 +367,14 @@
     $("sound-toggle").checked = state.soundEnabled;
 
     const activeCount = state.admins.filter((a) => a.isActive).length;
-    $("create-invite-btn").disabled = activeCount >= 2;
+    const maxAdmins = typeof window.ApiClient.maxAdmins === "number" ? window.ApiClient.maxAdmins : 5;
+    $("create-invite-btn").disabled = maxAdmins > 0 && activeCount >= maxAdmins;
+    const limitDesc = $("admins-limit-desc");
+    if (limitDesc) {
+      limitDesc.textContent = maxAdmins > 0
+        ? `Sistem en fazla ${maxAdmins} aktif yönetici cihazını destekler (${activeCount}/${maxAdmins}).`
+        : `Sistem sınırsız aktif yönetici cihazını destekler (${activeCount} aktif).`;
+    }
 
     const list = $("admins-list");
     if (state.admins.length === 0) {
@@ -766,7 +773,7 @@
     // Settings actions
     $("create-invite-btn").addEventListener("click", async () => {
       try {
-        const invite = await window.ApiClient.createInvite("İkinci Yönetici", 60);
+        const invite = await window.ApiClient.createInvite("Yeni Yönetici", 60);
         $("invite-code-text").textContent = invite.code;
         $("invite-expiry-text").textContent = `Son geçerlilik: ${formatTime(invite.expiresAtUtc)}`;
         $("invite-result-box").classList.remove("hidden");
