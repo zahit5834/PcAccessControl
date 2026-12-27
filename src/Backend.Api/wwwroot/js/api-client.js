@@ -211,6 +211,9 @@
     adjustTime(deltaMinutes, note = null) {
       return this.request("POST", `/api/pc/${encodeURIComponent(this.pcId)}/adjust-time`, { deltaMinutes, note });
     },
+    setRemainingTime(minutes, note = null) {
+      return this.request("POST", `/api/pc/${encodeURIComponent(this.pcId)}/set-time`, { minutes, note });
+    },
     forceLock(reason = null) {
       return this.request("POST", `/api/pc/${encodeURIComponent(this.pcId)}/lock`, { reason });
     },

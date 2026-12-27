@@ -15,6 +15,7 @@ public static class HubEvents
     public const string DenySession = "DenySession";
     public const string AddTime = "AddTime";
     public const string AdjustTime = "AdjustTime";
+    public const string SetRemainingTime = "SetRemainingTime";
     public const string SetUnlimitedMode = "SetUnlimitedMode";
     public const string RulesUpdated = "RulesUpdated";
     public const string ForceLock = "ForceLock";

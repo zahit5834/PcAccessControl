@@ -249,6 +249,10 @@ namespace PcAccessControl.Backend.Data.Migrations
                     b.Property<int>("RemainingSeconds")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RemainingSecondsDateLocal")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("SigningSecret")
                         .IsRequired()
                         .HasMaxLength(128)

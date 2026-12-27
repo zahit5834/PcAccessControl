@@ -108,6 +108,11 @@ public sealed record AdjustTimeRequest(
     string? Note = null
 );
 
+public sealed record SetRemainingTimeRequest(
+    int Minutes,
+    string? Note = null
+);
+
 public sealed record ForceActionRequest(
     string? Reason = null
 );
@@ -191,6 +196,12 @@ public sealed record UnlimitedModeCommand(
 
 public sealed record AdjustTimeCommand(
     int DeltaMinutes,
+    string ChangedByAdminName,
+    string? Note
+);
+
+public sealed record SetRemainingTimeCommand(
+    int Minutes,
     string ChangedByAdminName,
     string? Note
 );

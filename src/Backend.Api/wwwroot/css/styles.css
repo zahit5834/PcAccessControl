@@ -446,6 +446,9 @@ input:focus {
 
 .actions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .actions-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.manual-time-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.manual-time-row input { min-width: 0; }
+.manual-time-row .btn { white-space: nowrap; }
 
 /* Pills & Badges */
 .pill {

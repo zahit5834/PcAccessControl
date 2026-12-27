@@ -156,6 +156,15 @@ final class ControlViewModel: ObservableObject {
         }
     }
 
+    func setRemainingTime(minutes: Int, note: String? = nil) async {
+        do {
+            pcStatus = try await api.setRemainingTime(minutes: minutes, note: note)
+            bannerMessage = "Kalan süre \(minutes) dk olarak ayarlandı."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func approveRequest(_ req: AccessRequestDto, minutes: Int? = nil, note: String? = nil) async {
         do {
             let resolved = try await api.approveRequest(id: req.id, approvedMinutes: minutes, note: note)

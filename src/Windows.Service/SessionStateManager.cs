@@ -35,6 +35,7 @@ public sealed class SessionStateManager
     private bool _warned15;
     private bool _warned5;
     private int _tickCounter;
+    private string _remainingDate;
 
     public SessionStateManager(
         IOptions<ServiceOptions> options,
@@ -47,7 +48,9 @@ public sealed class SessionStateManager
 
         var saved = _store.Snapshot();
         _unlimitedMode = saved.UnlimitedMode;
+        _remainingDate = saved.TodayDate;
         _remainingSeconds = saved.RemainingSeconds;
+        EnsureCurrentDateLocked();
     }
 
     public void SetIpcNotifier(
@@ -166,6 +169,7 @@ public sealed class SessionStateManager
         bool shouldRequestLoginApproval = false;
         lock (_lock)
         {
+            EnsureCurrentDateLocked();
             _activeSessionId = sessionId;
             _activeUser = userName;
             _deniedAtUtc = null;
@@ -222,10 +226,21 @@ public sealed class SessionStateManager
         uint logoffSid = 0;
         bool shouldSendHeartbeat = false;
         string? shutdownUser = null;
+        bool shouldReevaluateAfterRollover = false;
+        uint rolloverSid = 0;
+        string? rolloverUser = null;
 
         lock (_lock)
         {
             _tickCounter++;
+
+            if (EnsureCurrentDateLocked() && _activeSessionId != 0 && !string.IsNullOrWhiteSpace(_activeUser))
+            {
+                shouldReevaluateAfterRollover = true;
+                rolloverSid = _activeSessionId;
+                rolloverUser = _activeUser;
+                shouldSendHeartbeat = true;
+            }
 
             if (_tickCounter % 5 == 0)
             {
@@ -337,6 +352,11 @@ public sealed class SessionStateManager
             WtsInterop.LogoffSession(logoffSid);
         }
 
+        if (shouldReevaluateAfterRollover && rolloverUser is not null)
+        {
+            HandleUserSessionActive(rolloverSid, rolloverUser);
+        }
+
         if (shouldExecuteShutdown)
         {
             PersistRemainingSafe();
@@ -350,6 +370,7 @@ public sealed class SessionStateManager
         ToastPayload toast;
         lock (_lock)
         {
+            EnsureCurrentDateLocked();
             if (cmd.IsTimeAddition)
             {
                 _remainingSeconds += cmd.GrantedMinutes * 60;
@@ -412,6 +433,7 @@ public sealed class SessionStateManager
         ToastPayload toast;
         lock (_lock)
         {
+            EnsureCurrentDateLocked();
             _remainingSeconds = Math.Max(0, _remainingSeconds + cmd.DeltaMinutes * 60);
             if (_remainingSeconds > 0 && !_unlimitedMode && _currentState != SessionState.BrowserOnly)
             {
@@ -427,6 +449,42 @@ public sealed class SessionStateManager
                 $"{cmd.ChangedByAdminName} süreyi {cmd.DeltaMinutes:+#;-#;0} dk güncelledi. Kalan: {FormatMinutes(_remainingSeconds)}.",
                 false,
                 "adjust-time");
+        }
+
+        await BroadcastTrayStateAsync();
+        if (_sendToast is not null) await _sendToast(toast, CancellationToken.None);
+        await PushHeartbeatAsync();
+    }
+
+    public async Task ApplySetRemainingTimeAsync(SetRemainingTimeCommand cmd)
+    {
+        ToastPayload toast;
+        lock (_lock)
+        {
+            EnsureCurrentDateLocked();
+            var mins = Math.Clamp(cmd.Minutes, 0, 720);
+            _remainingSeconds = mins * 60;
+            _deniedAtUtc = null;
+
+            if (mins > 0 && !_unlimitedMode && _currentState != SessionState.BrowserOnly)
+            {
+                _currentState = SessionState.ActiveApproved;
+                _graceSecondsRemaining = null;
+            }
+            else if (mins == 0 && !_unlimitedMode && _currentState == SessionState.ActiveApproved)
+            {
+                _currentState = SessionState.ShuttingDown;
+                _graceSecondsRemaining = _options.ShutdownGraceSeconds;
+            }
+
+            ResetWarningFlagsLocked();
+            PersistRemainingLocked();
+
+            toast = new ToastPayload(
+                "Kalan Süre Ayarlandı",
+                $"{cmd.ChangedByAdminName} kalan süreyi {mins} dk olarak ayarladı.",
+                mins == 0,
+                "set-time");
         }
 
         await BroadcastTrayStateAsync();
@@ -703,10 +761,46 @@ public sealed class SessionStateManager
         });
     }
 
+    private bool EnsureCurrentDateLocked()
+    {
+        var todayKey = DateTime.Now.ToString("yyyy-MM-dd");
+        if (string.Equals(_remainingDate, todayKey, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var hadActiveQuota = _currentState == SessionState.ActiveApproved || _remainingSeconds > 0;
+        _remainingDate = todayKey;
+        _remainingSeconds = 0;
+        _graceSecondsRemaining = null;
+        _warned30 = false;
+        _warned15 = false;
+        _warned5 = false;
+        if (_currentState == SessionState.ActiveApproved || _currentState == SessionState.ShuttingDown)
+        {
+            _currentState = SessionState.Idle;
+        }
+
+        _store.Update(s =>
+        {
+            s.TodayDate = todayKey;
+            s.TodayUsedSeconds = 0;
+            s.RemainingSeconds = 0;
+        });
+
+        _logger.LogInformation("Daily rollover detected; reset remaining and used seconds for {Today}", todayKey);
+        return hadActiveQuota;
+    }
+
     private void PersistRemainingLocked()
     {
         var rem = _remainingSeconds;
-        _store.Update(s => s.RemainingSeconds = rem);
+        var date = _remainingDate;
+        _store.Update(s =>
+        {
+            s.TodayDate = date;
+            s.RemainingSeconds = rem;
+        });
     }
 
     private void PersistRemainingSafe()

@@ -606,6 +606,39 @@
       });
     });
 
+    // Manual exact remaining time override
+    async function submitManualTime() {
+      const input = $("set-time-input");
+      const raw = input.value.trim();
+      const mins = parseInt(raw, 10);
+      if (raw === "" || isNaN(mins) || mins < 0 || mins > 720) {
+        showToast("Lütfen 0 ile 720 arasında bir dakika girin.", "error");
+        return;
+      }
+      if (mins === 0 && !confirm("Kalan süre 0 dakika olarak ayarlanırsa bilgisayar 60 saniye içinde kapanır. Devam edilsin mi?")) {
+        return;
+      }
+      const btn = $("set-time-btn");
+      btn.disabled = true;
+      try {
+        state.pcStatus = await window.ApiClient.setRemainingTime(mins);
+        renderPcStatus();
+        input.value = "";
+        showToast(`Kalan süre ${mins} dk olarak ayarlandı.`, "success");
+      } catch (err) {
+        showToast(err.message || "Süre ayarlanamadı.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    $("set-time-btn").addEventListener("click", submitManualTime);
+    $("set-time-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitManualTime();
+      }
+    });
+
     // Force lock & shutdown
     $("force-lock-btn").addEventListener("click", async () => {
       try {

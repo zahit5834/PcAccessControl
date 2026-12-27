@@ -26,6 +26,7 @@ public sealed class AppDbContext : DbContext
             e.Property(x => x.AgentSecretHash).HasMaxLength(128).IsRequired();
             e.Property(x => x.SigningSecret).HasMaxLength(128).IsRequired();
             e.Property(x => x.ActiveWindowsUser).HasMaxLength(128);
+            e.Property(x => x.RemainingSecondsDateLocal).HasMaxLength(16);
             e.Property(x => x.UnlimitedModeByAdminName).HasMaxLength(128);
         });
 

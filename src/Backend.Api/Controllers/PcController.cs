@@ -70,6 +70,17 @@ public sealed class PcController : ControllerBase
         return res.Success ? Ok(res.Data) : StatusCode(res.StatusCode, new { error = res.Error });
     }
 
+    [HttpPost("{pcId}/set-time")]
+    public async Task<ActionResult<PcStatusDto>> SetRemainingTime(
+        string pcId,
+        [FromBody] SetRemainingTimeRequest request,
+        CancellationToken ct)
+    {
+        var adminName = User.Identity?.Name ?? "Admin";
+        var res = await _orchestrator.SetRemainingTimeAsync(pcId, adminName, request, ct);
+        return res.Success ? Ok(res.Data) : StatusCode(res.StatusCode, new { error = res.Error });
+    }
+
     [HttpPost("{pcId}/lock")]
     public async Task<IActionResult> ForceLock(
         string pcId,

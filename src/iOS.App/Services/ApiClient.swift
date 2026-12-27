@@ -149,6 +149,10 @@ final class ApiClient {
         try await send(method: "POST", pathAndQuery: "/api/pc/\(pcId)/adjust-time", body: AdjustTimeRequest(deltaMinutes: deltaMinutes, note: note))
     }
 
+    func setRemainingTime(pcId: String = AppConfig.defaultPcId, minutes: Int, note: String? = nil) async throws -> PcStatusDto {
+        try await send(method: "POST", pathAndQuery: "/api/pc/\(pcId)/set-time", body: SetRemainingTimeRequest(minutes: minutes, note: note))
+    }
+
     func forceLock(pcId: String = AppConfig.defaultPcId, reason: String? = nil) async throws {
         let _: [String: Bool] = try await send(method: "POST", pathAndQuery: "/api/pc/\(pcId)/lock", body: ForceActionRequest(reason: reason))
     }

@@ -41,6 +41,11 @@ public sealed class ControlOrchestrator
             return null;
         }
 
+        if (ResetStaleDailyRemainingIfNeeded(pc))
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+
         var dateKey = _evaluator.CurrentLocalDateKey;
         var todayUsed = await _db.SessionUsageLogs
             .Where(u => u.PcId == pcId && u.DateLocal == dateKey)
@@ -110,15 +115,15 @@ public sealed class ControlOrchestrator
             return;
         }
 
+        var dateKey = _evaluator.CurrentLocalDateKey;
         pc.IsOnline = true;
         pc.MachineName = string.IsNullOrWhiteSpace(dto.MachineName) ? pc.MachineName : dto.MachineName;
         pc.CurrentState = dto.CurrentState;
         pc.ActiveWindowsUser = dto.ActiveWindowsUser;
         pc.RemainingSeconds = dto.RemainingSeconds;
+        pc.RemainingSecondsDateLocal = dateKey;
         pc.GraceSecondsRemaining = dto.GraceSecondsRemaining;
         pc.LastHeartbeatAtUtc = DateTimeOffset.UtcNow;
-
-        var dateKey = _evaluator.CurrentLocalDateKey;
         if (!string.IsNullOrWhiteSpace(dto.ActiveWindowsUser) && dto.TodayUsedMinutes > 0)
         {
             var usage = await _db.SessionUsageLogs.FirstOrDefaultAsync(
@@ -220,6 +225,7 @@ public sealed class ControlOrchestrator
         {
             var autoMinutes = Math.Clamp(eval.SuggestedGrantMinutes, 1, 720);
             pc.RemainingSeconds = autoMinutes * 60;
+            pc.RemainingSecondsDateLocal = _evaluator.CurrentLocalDateKey;
             pc.GraceSecondsRemaining = null;
             pc.CurrentState = SessionState.ActiveApproved;
             pc.ActiveWindowsUser = request.WindowsUserName;
@@ -348,10 +354,12 @@ public sealed class ControlOrchestrator
         req.ResolvedAtUtc = DateTimeOffset.UtcNow;
 
         var pc = await _db.ManagedPcs.FirstAsync(p => p.Id == req.PcId, ct);
+        ResetStaleDailyRemainingIfNeeded(pc);
         var isAddition = req.Type == AccessRequestType.TimeExtension;
         if (isAddition)
         {
             pc.RemainingSeconds += grantedMinutes * 60;
+            pc.RemainingSecondsDateLocal = _evaluator.CurrentLocalDateKey;
             pc.GraceSecondsRemaining = null;
             if (pc.CurrentState == SessionState.ShuttingDown)
             {
@@ -361,6 +369,7 @@ public sealed class ControlOrchestrator
         else
         {
             pc.RemainingSeconds = grantedMinutes * 60;
+            pc.RemainingSecondsDateLocal = _evaluator.CurrentLocalDateKey;
             pc.GraceSecondsRemaining = null;
             pc.CurrentState = SessionState.ActiveApproved;
         }
@@ -446,6 +455,7 @@ public sealed class ControlOrchestrator
             return new(false, StatusCodes.Status404NotFound, "PC bulunamadı.", null);
         }
 
+        ResetStaleDailyRemainingIfNeeded(pc);
         pc.UnlimitedMode = request.Enabled;
         pc.UnlimitedModeByAdminName = adminName;
         pc.UnlimitedModeChangedAtUtc = DateTimeOffset.UtcNow;
@@ -490,7 +500,9 @@ public sealed class ControlOrchestrator
             return new(false, StatusCodes.Status404NotFound, "PC bulunamadı.", null);
         }
 
+        ResetStaleDailyRemainingIfNeeded(pc);
         pc.RemainingSeconds = Math.Max(0, pc.RemainingSeconds + request.DeltaMinutes * 60);
+        pc.RemainingSecondsDateLocal = _evaluator.CurrentLocalDateKey;
         if (pc.RemainingSeconds > 0 && !pc.UnlimitedMode && pc.CurrentState != SessionState.BrowserOnly)
         {
             pc.CurrentState = SessionState.ActiveApproved;
@@ -510,6 +522,72 @@ public sealed class ControlOrchestrator
         var status = await BuildPcStatusAsync(pcId, ct);
         await BroadcastPcStatusAsync(pcId, ct);
         return new(true, StatusCodes.Status200OK, null, status);
+    }
+
+    public async Task<OperationResult<PcStatusDto>> SetRemainingTimeAsync(
+        string pcId,
+        string adminName,
+        SetRemainingTimeRequest request,
+        CancellationToken ct = default)
+    {
+        var pc = await _db.ManagedPcs.FirstOrDefaultAsync(p => p.Id == pcId, ct);
+        if (pc is null)
+        {
+            return new(false, StatusCodes.Status404NotFound, "PC bulunamadı.", null);
+        }
+
+        var clampedMinutes = Math.Clamp(request.Minutes, 0, 720);
+        pc.RemainingSeconds = clampedMinutes * 60;
+        pc.RemainingSecondsDateLocal = _evaluator.CurrentLocalDateKey;
+
+        if (clampedMinutes > 0 && !pc.UnlimitedMode && pc.CurrentState != SessionState.BrowserOnly)
+        {
+            pc.CurrentState = SessionState.ActiveApproved;
+            pc.GraceSecondsRemaining = null;
+        }
+        else if (clampedMinutes == 0 && !pc.UnlimitedMode && pc.CurrentState == SessionState.ActiveApproved)
+        {
+            pc.CurrentState = SessionState.ShuttingDown;
+            pc.GraceSecondsRemaining = 60;
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        await _hub.Clients.Group(PcGroup(pcId)).SendAsync(
+            HubEvents.SetRemainingTime,
+            new SetRemainingTimeCommand(clampedMinutes, adminName, request.Note),
+            ct);
+
+        await AddAuditAsync(pcId, ActorType.Admin, adminName, "Kalan Süre Elle Ayarlandı",
+            $"Kalan süre {clampedMinutes} dk olarak ayarlandı. Not: {request.Note ?? "-"}", ct);
+
+        var status = await BuildPcStatusAsync(pcId, ct);
+        await BroadcastPcStatusAsync(pcId, ct);
+        return new(true, StatusCodes.Status200OK, null, status);
+    }
+
+    private bool ResetStaleDailyRemainingIfNeeded(ManagedPc pc)
+    {
+        var todayKey = _evaluator.CurrentLocalDateKey;
+        if (string.Equals(pc.RemainingSecondsDateLocal, todayKey, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var changed = pc.RemainingSeconds != 0 ||
+                      pc.GraceSecondsRemaining != null ||
+                      pc.RemainingSecondsDateLocal != todayKey ||
+                      pc.CurrentState == SessionState.ActiveApproved;
+
+        pc.RemainingSeconds = 0;
+        pc.GraceSecondsRemaining = null;
+        pc.RemainingSecondsDateLocal = todayKey;
+        if (pc.CurrentState == SessionState.ActiveApproved)
+        {
+            pc.CurrentState = SessionState.Idle;
+        }
+
+        return changed;
     }
 
     public async Task<OperationResult<List<ScheduleRuleDto>>> UpdateRulesAsync(

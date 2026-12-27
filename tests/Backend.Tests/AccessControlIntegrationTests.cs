@@ -296,6 +296,56 @@ public sealed class AccessControlIntegrationTests
         Assert.Equal(HttpStatusCode.Unauthorized, badResp.StatusCode);
     }
 
+    [Fact]
+    public async Task SetRemainingTime_And_DailyRollover_ResetsYesterdaysRemainingTime()
+    {
+        await using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", TestBackendFactory.TestApiKey);
+
+        var pairResp = await client.PostAsJsonAsync("/api/auth/pair",
+            new PairAdminRequest(TestBackendFactory.TestBootstrapInvite, "Ben", "dev-settime"));
+        var admin = await pairResp.Content.ReadFromJsonAsync<PairAdminResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin!.AccessToken);
+
+        var agentAuth = await (await client.PostAsJsonAsync("/api/auth/agent/token",
+            new AgentAuthRequest(TestBackendFactory.TestPcId, "TEST-PC", TestBackendFactory.TestAgentSecret)))
+            .Content.ReadFromJsonAsync<AgentAuthResponse>();
+
+        await using var agentHub = BuildHubConnection(factory, agentAuth!.AccessToken);
+        var setTimeTcs = new TaskCompletionSource<SetRemainingTimeCommand>(TaskCreationOptions.RunContinuationsAsynchronously);
+        agentHub.On<SetRemainingTimeCommand>(HubEvents.SetRemainingTime, cmd => setTimeTcs.TrySetResult(cmd));
+        await agentHub.StartAsync();
+
+        // 1. Manually set remaining time to 45 minutes
+        var setResp = await client.PostAsJsonAsync($"/api/pc/{TestBackendFactory.TestPcId}/set-time",
+            new SetRemainingTimeRequest(45, "Elle ayarlandı"));
+        Assert.Equal(HttpStatusCode.OK, setResp.StatusCode);
+        var status = await setResp.Content.ReadFromJsonAsync<PcStatusDto>();
+        Assert.Equal(45 * 60, status!.RemainingSeconds);
+        Assert.Equal(SessionState.ActiveApproved, status.CurrentState);
+
+        var pushed = await setTimeTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(45, pushed.Minutes);
+        Assert.Equal("Ben", pushed.ChangedByAdminName);
+
+        // 2. Simulate yesterday's leftover quota in DB -> BuildPcStatus resets it to 0
+        using (var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(factory.Services))
+        {
+            var db = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                .GetRequiredService<PcAccessControl.Backend.Data.AppDbContext>(scope.ServiceProvider);
+            var pc = db.ManagedPcs.First(p => p.Id == TestBackendFactory.TestPcId);
+            pc.RemainingSecondsDateLocal = "2020-01-01";
+            pc.RemainingSeconds = 3600;
+            pc.CurrentState = SessionState.ActiveApproved;
+            await db.SaveChangesAsync();
+        }
+
+        var afterRollover = await client.GetFromJsonAsync<PcStatusDto>($"/api/pc/{TestBackendFactory.TestPcId}/status");
+        Assert.Equal(0, afterRollover!.RemainingSeconds);
+        Assert.NotEqual(SessionState.ActiveApproved, afterRollover.CurrentState);
+    }
+
     private static HubConnection BuildHubConnection(TestBackendFactory factory, string jwt)
     {
         var baseUri = factory.Server.BaseAddress;

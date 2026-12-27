@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var vm: ControlViewModel
     @State private var editingRequest: AccessRequestDto?
+    @State private var showSetTimeSheet = false
     @State private var showShutdownConfirm = false
 
     var body: some View {
@@ -66,6 +67,11 @@ struct DashboardView: View {
             .sheet(item: $editingRequest) { req in
                 EditDurationApprovalSheet(request: req) { mins, note in
                     await vm.approveRequest(req, minutes: mins, note: note)
+                }
+            }
+            .sheet(isPresented: $showSetTimeSheet) {
+                ManualSetTimeSheet(initialMinutes: max(0, (vm.pcStatus?.remainingSeconds ?? 0) / 60)) { mins, note in
+                    await vm.setRemainingTime(minutes: mins, note: note)
                 }
             }
             .confirmationDialog("Bilgisayarı Kapat", isPresented: $showShutdownConfirm) {
@@ -254,6 +260,15 @@ struct DashboardView: View {
                 .buttonStyle(.bordered)
             }
 
+            Button {
+                showSetTimeSheet = true
+            } label: {
+                Label("Kalan Süreyi Elle Ayarla", systemImage: "clock.badge.checkmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.blue)
+
             HStack(spacing: 10) {
                 Button {
                     Task { await vm.forceLock() }
@@ -328,6 +343,47 @@ private struct EditDurationApprovalSheet: View {
                         Task {
                             await onApprove(minutes, note.isEmpty ? nil : note)
                             dismiss()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ManualSetTimeSheet: View {
+    let onSave: (Int, String?) async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var minutesText: String
+    @State private var note = ""
+
+    init(initialMinutes: Int, onSave: @escaping (Int, String?) async -> Void) {
+        self.onSave = onSave
+        _minutesText = State(initialValue: String(initialMinutes))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Yeni Kalan Süre") {
+                    TextField("Dakika (0 - 720)", text: $minutesText)
+                        .keyboardType(.numberPad)
+                    TextField("Not (isteğe bağlı)", text: $note)
+                }
+            }
+            .navigationTitle("Süreyi Elle Ayarla")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("İptal") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet") {
+                        if let mins = Int(minutesText.trimmingCharacters(in: .whitespaces)), (0...720).contains(mins) {
+                            Task {
+                                await onSave(mins, note.isEmpty ? nil : note)
+                                dismiss()
+                            }
                         }
                     }
                 }

@@ -12,6 +12,7 @@ public sealed class ManagedPc
     public SessionState CurrentState { get; set; } = SessionState.Offline;
     public string? ActiveWindowsUser { get; set; }
     public int RemainingSeconds { get; set; }
+    public string? RemainingSecondsDateLocal { get; set; }
     public int? GraceSecondsRemaining { get; set; }
     public bool UnlimitedMode { get; set; }
     public string? UnlimitedModeByAdminName { get; set; }

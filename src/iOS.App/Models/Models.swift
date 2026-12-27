@@ -145,6 +145,11 @@ struct AdjustTimeRequest: Codable {
     let note: String?
 }
 
+struct SetRemainingTimeRequest: Codable {
+    let minutes: Int
+    let note: String?
+}
+
 struct ForceActionRequest: Codable {
     let reason: String?
 }

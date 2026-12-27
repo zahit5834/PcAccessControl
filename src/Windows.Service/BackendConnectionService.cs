@@ -129,6 +129,7 @@ public sealed class BackendConnectionService : BackgroundService
         _hubConnection.On<SessionGrantCommand>(HubEvents.AddTime, cmd => _stateManager.ApplyGrantSessionAsync(cmd));
         _hubConnection.On<SessionDenyCommand>(HubEvents.DenySession, cmd => _stateManager.ApplyDenySessionAsync(cmd));
         _hubConnection.On<AdjustTimeCommand>(HubEvents.AdjustTime, cmd => _stateManager.ApplyAdjustTimeAsync(cmd));
+        _hubConnection.On<SetRemainingTimeCommand>(HubEvents.SetRemainingTime, cmd => _stateManager.ApplySetRemainingTimeAsync(cmd));
         _hubConnection.On<UnlimitedModeCommand>(HubEvents.SetUnlimitedMode, cmd => _stateManager.ApplyUnlimitedModeAsync(cmd));
         _hubConnection.On<List<ScheduleRuleDto>>(HubEvents.RulesUpdated, rules => _stateManager.ApplyUpdatedRules(rules));
         _hubConnection.On<string>(HubEvents.ForceLock, reason => _stateManager.ApplyForceLockAsync(reason));
